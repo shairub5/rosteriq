@@ -6,12 +6,20 @@ import '../services/player_repository.dart';
 import '../services/schedule_service.dart';
 import '../worker/espn.dart' show InjuryEntry, NightLine;
 
-/// Monday–Sunday dates of fantasy week [week]: week 1 is the week of the season opener
-/// (the earliest game in the schedule). Assumes one-week matchups throughout.
-({DateTime start, DateTime end}) fantasyWeekDates(int week, NbaSchedule schedule) {
+/// First and last US date of fantasy week [week]. [weekEnds] is the league's own calendar (last day
+/// of each week, from Yahoo / Fantrax), which has longer weeks around the NBA Cup and the All-Star
+/// break. Without it, or past its end, weeks are Monday–Sunday: week 1 is the week of the season
+/// opener (the earliest game in the schedule).
+({DateTime start, DateTime end}) fantasyWeekDates(int week, NbaSchedule schedule, {List<DateTime> weekEnds = const []}) {
   final opener = schedule.teams.values.map((t) => t.games.first).reduce((a, b) => a.isBefore(b) ? a : b);
-  final monday = DateTime(opener.year, opener.month, opener.day - (opener.weekday - 1) + 7 * (week - 1));
-  return (start: monday, end: DateTime(monday.year, monday.month, monday.day + 6));
+  final firstMonday = DateTime(opener.year, opener.month, opener.day - (opener.weekday - 1));
+  if (week <= weekEnds.length) {
+    final start = week == 1 ? firstMonday : _day(weekEnds[week - 2]).add(const Duration(days: 1));
+    return (start: DateTime(start.year, start.month, start.day), end: _day(weekEnds[week - 1]));
+  }
+  final base = weekEnds.isEmpty ? firstMonday.subtract(const Duration(days: 1)) : _day(weekEnds.last);
+  final start = DateTime(base.year, base.month, base.day + 1 + 7 * (week - weekEnds.length - 1));
+  return (start: start, end: DateTime(start.year, start.month, start.day + 6));
 }
 
 /// Today's date in the US (games are dated by US day; Israel is ahead).

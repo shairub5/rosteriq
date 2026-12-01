@@ -105,7 +105,7 @@ Future<void> main(List<String> args) async {
           totalZById: totalZById,
           minutes: stats.minutes,
           leagues: views,
-          gamesNote: _gamesNote(now),
+          gamesNote: _gamesNote(now, [...?(prevJson['league'] as Map<String, dynamic>?)?['weekEnds'] as List?].cast<String>()),
         );
 
   final nights = await _nights(
@@ -203,12 +203,15 @@ List<Player> _bundledPlayers() => (jsonDecode(File('assets/data/players.json').r
     .toList();
 
 /// "3 games left this week (next: Wed Oct 28)" for an ESPN team code, from the bundled
-/// schedule (dates only). Weeks run Monday-Sunday; "today" is the US date.
-String? Function(String team) _gamesNote(DateTime nowUtc) {
+/// schedule (dates only). The week ends on the main league's matchup end ([weekEnds], "YYYY-MM-DD"
+/// last days), else Sunday; "today" is the US date.
+String? Function(String team) _gamesNote(DateTime nowUtc, List<String> weekEnds) {
   final teams = (jsonDecode(File('assets/data/nba_schedule.json').readAsStringSync())['teams'] as Map<String, dynamic>);
   final us = nowUtc.subtract(const Duration(hours: 5));
   final today = DateTime.utc(us.year, us.month, us.day);
-  final sunday = today.add(Duration(days: 7 - today.weekday));
+  final sunday =
+      weekEnds.map((d) => DateTime.parse('${d}T00:00:00Z')).where((d) => !d.isBefore(today)).firstOrNull ??
+      today.add(Duration(days: 7 - today.weekday));
   const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   return (team) {

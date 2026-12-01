@@ -64,6 +64,17 @@ Future<List<({String team, List<String> names})>> fetchFantraxRosters(String lea
 Future<Map<String, dynamic>> fetchFantraxLeagueInfo(String leagueId) =>
     _getJson('$_base/getLeagueInfo?leagueId=$leagueId');
 
+/// Last US date of each scoring period ("YYYY-MM-DD", index 0 = week 1). Periods end Monday 7pm ET,
+/// so Monday's games belong to the next week and a week's last day is the day before its end date.
+List<String> fantraxWeekEnds(Map<String, dynamic> leagueInfo) {
+  final periods = (leagueInfo['scoringPeriods'] as List).cast<Map<String, dynamic>>().toList()
+    ..sort((a, b) => (a['number'] as int).compareTo(b['number'] as int));
+  return [
+    for (final p in periods)
+      DateTime.parse((p['endDate'] as String).substring(0, 10)).subtract(const Duration(days: 1)).toIso8601String().substring(0, 10),
+  ];
+}
+
 /// Scoring period (matchup week) number containing [now], from getLeagueInfo; null off-season.
 int? currentScoringPeriod(Map<String, dynamic> leagueInfo, DateTime now) {
   for (final p in (leagueInfo['scoringPeriods'] as List).cast<Map<String, dynamic>>()) {

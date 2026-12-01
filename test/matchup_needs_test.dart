@@ -29,6 +29,16 @@ void main() {
     expect(fantasyWeekDates(5, _schedule), (start: DateTime(2026, 11, 16), end: DateTime(2026, 11, 22)));
   });
 
+  test('fantasyWeekDates follows the league calendar: a two-week week 7 shifts the weeks after it', () {
+    final ends = [for (var w = 0; w < 6; w++) DateTime(2026, 10, 25 + 7 * w), DateTime(2026, 12, 13), DateTime(2026, 12, 20)];
+    expect(fantasyWeekDates(1, _schedule, weekEnds: ends), (start: DateTime(2026, 10, 19), end: DateTime(2026, 10, 25)));
+    expect(fantasyWeekDates(6, _schedule, weekEnds: ends), (start: DateTime(2026, 11, 23), end: DateTime(2026, 11, 29)));
+    expect(fantasyWeekDates(7, _schedule, weekEnds: ends), (start: DateTime(2026, 11, 30), end: DateTime(2026, 12, 13)));
+    expect(fantasyWeekDates(8, _schedule, weekEnds: ends), (start: DateTime(2026, 12, 14), end: DateTime(2026, 12, 20)));
+    // Past the calendar: Monday-Sunday weeks continue from its last day.
+    expect(fantasyWeekDates(9, _schedule, weekEnds: ends), (start: DateTime(2026, 12, 21), end: DateTime(2026, 12, 27)));
+  });
+
   test('weekGames counts real games before today, the schedule after', () {
     final p = _p('a', team: 'POR');
     final range = fantasyWeekDates(5, _schedule);

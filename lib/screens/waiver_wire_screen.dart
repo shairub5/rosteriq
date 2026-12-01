@@ -62,7 +62,7 @@ _MatchupView? _matchupView(WidgetRef ref, List<Player> mine, PerGameBaseline bas
         const <String>[])
       ?byId[id],
   ];
-  final range = fantasyWeekDates(week, schedule);
+  final range = fantasyWeekDates(week, schedule, weekEnds: league.weekEnds);
   double value(Player p) => baseline.z(seasonLine(p)).values.fold(0, (a, b) => a + b);
   Map<StatCategory, double> project(TeamWeek t, List<Player> roster) => projectSide(
         now: t,
@@ -127,7 +127,9 @@ class WaiverWireScreen extends ConsumerWidget {
               c: punted.contains(c) ? 0.0 : (matchupMode ? needWeight[view.needs[c]]! : 1.0),
           };
           final schedule = ref.watch(scheduleProvider).value;
-          final range = view?.range ?? (schedule == null ? null : fantasyWeekDates(_weekOf(schedule), schedule));
+          final weekEnds = ref.watch(currentLeagueProvider).weekEnds;
+          final range = view?.range ??
+              (schedule == null ? null : fantasyWeekDates(_weekOf(schedule, weekEnds), schedule, weekEnds: weekEnds));
           int left(Player p) => schedule == null || range == null
               ? 0
               : weekGames(p, range, schedule, leagueData.played).left;
@@ -169,10 +171,10 @@ class WaiverWireScreen extends ConsumerWidget {
   }
 
   /// The current week number from the schedule (when no matchup is loaded).
-  static int _weekOf(NbaSchedule s) {
+  static int _weekOf(NbaSchedule s, List<DateTime> weekEnds) {
     final today = usToday();
     for (var w = 1; w < 30; w++) {
-      if (!fantasyWeekDates(w, s).end.isBefore(today)) return w;
+      if (!fantasyWeekDates(w, s, weekEnds: weekEnds).end.isBefore(today)) return w;
     }
     return 1;
   }

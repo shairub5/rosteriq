@@ -137,7 +137,8 @@ List<MatchupSide> parseYahooMatchup(String html, {bool isFinal = false}) {
 }
 
 /// Merges yahoo.json (published by the Mac to the `yahoo` branch) into the league:
-///   {fetchedAt, teams: [{name, players: [full names]}], matchups: [{week, teams: [{name, stats}]}]}
+///   {fetchedAt, teams: [{name, players: [full names]}], matchups: [{week, teams: [{name, stats}]}],
+///    weekEnds?: ["YYYY-MM-DD" last day of week 1, week 2, ...]}
 /// Each file is applied once, so a later screenshot isn't overwritten by an older fetch. A roster with
 /// no matched players is skipped rather than wiping the team; `myName` becomes "My Team".
 Map<String, dynamic> applyYahooData(
@@ -164,6 +165,7 @@ Map<String, dynamic> applyYahooData(
     'teams': teams,
     'matchups': matchups,
     'lineups': mergeLineups(league['lineups'] as Map<String, dynamic>?, data['lineups'] as Map<String, dynamic>?, players, now),
+    if (data['weekEnds'] case final List ends when ends.isNotEmpty) 'weekEnds': ends,
     'yahooSyncedAt': data['fetchedAt'],
   };
 }

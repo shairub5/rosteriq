@@ -189,7 +189,7 @@ TeamWeek? _projectTeam(WidgetRef ref, TeamWeek t, List<Player> roster, int week)
       roster: roster,
       schedule: schedule,
       injuries: injuries,
-      range: fantasyWeekDates(week, schedule),
+      range: fantasyWeekDates(week, schedule, weekEnds: ref.watch(currentLeagueProvider).weekEnds),
       valueOf: (p) => baseline.z(seasonLine(p)).values.fold(0, (a, b) => a + b),
     ),
   );
@@ -529,7 +529,7 @@ class MatchupScreen extends ConsumerWidget {
           }(),
         if (ref.watch(scheduleProvider).value case final schedule?)
           () {
-            final range = fantasyWeekDates(w.week, schedule);
+            final range = fantasyWeekDates(w.week, schedule, weekEnds: ref.watch(currentLeagueProvider).weekEnds);
             final today = usToday();
             final current = !today.isBefore(range.start) && !today.isAfter(range.end);
             final injuries = leagueData?.injuries ?? const <String, InjuryEntry>{};

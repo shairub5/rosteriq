@@ -52,6 +52,16 @@ void main() {
     expect(currentScoringPeriod(info, DateTime.utc(2026, 12)), isNull);
   });
 
+  test('fantraxWeekEnds: last day is the day before each period ends, long weeks included', () {
+    final info = {
+      'scoringPeriods': [
+        {'number': 7, 'startDate': '2026-11-30T19:00:00.0-0500', 'endDate': '2026-12-14T18:59:59.0-0500'},
+        {'number': 1, 'startDate': '2026-10-20T15:00:00.0-0400', 'endDate': '2026-10-26T18:59:59.0-0400'},
+      ],
+    };
+    expect(fantraxWeekEnds(info), ['2026-10-25', '2026-12-13']);
+  });
+
   test('parseFantraxLiveScoring reads week totals (real week-2 response, Monday = screenshots)', () {
     final data = jsonDecode(File('test/fixtures/fantrax_live_week2.json').readAsStringSync()) as Map<String, dynamic>;
     final pairs = parseFantraxLiveScoring(data);

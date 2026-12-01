@@ -45,6 +45,11 @@ Future<void> main(List<String> args) async {
     } catch (e) {
       stderr.writeln('${league['name']}: roster sync failed: $e');
     }
+    try {
+      league = {...league, 'weekEnds': fantraxWeekEnds(await fetchFantraxLeagueInfo(id))};
+    } catch (e) {
+      stderr.writeln('${league['name']}: week calendar failed: $e');
+    }
 
     final entry = league['fantraxCookie'] as Map<String, dynamic>?;
     final key = env['COOKIE_KEY'];

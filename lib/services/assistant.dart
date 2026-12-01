@@ -90,7 +90,7 @@ class AssistantData {
   int currentWeek(LeagueInfo l) {
     if (l.matchups.isNotEmpty) return l.matchups.map((m) => m.week).reduce((a, b) => a > b ? a : b);
     for (var w = 1; w < 30; w++) {
-      if (!fantasyWeekDates(w, schedule).end.isBefore(today)) return w;
+      if (!fantasyWeekDates(w, schedule, weekEnds: l.weekEnds).end.isBefore(today)) return w;
     }
     return 1;
   }
@@ -120,7 +120,7 @@ class AssistantData {
     b.writeln();
     for (final l in data.leagues) {
       final week = currentWeek(l);
-      final range = fantasyWeekDates(week, schedule);
+      final range = fantasyWeekDates(week, schedule, weekEnds: l.weekEnds);
       b.writeln('=== LEAGUE "${l.name}" (id ${l.id}) · my team: "${myName(l)}" · current week $week (${_date(range.start)} to ${_date(range.end)}) ===');
       b.writeln('Rosters:');
       for (final t in teams(l)) {
@@ -147,8 +147,8 @@ class AssistantData {
       }
     }
     final week = currentWeek(sel);
-    final range = fantasyWeekDates(week, schedule);
-    final next = (start: range.start.add(const Duration(days: 7)), end: range.end.add(const Duration(days: 7)));
+    final range = fantasyWeekDates(week, schedule, weekEnds: sel.weekEnds);
+    final next = fantasyWeekDates(week + 1, schedule, weekEnds: sel.weekEnds);
     b.writeln('=== PLAYERS (season per-game; value = sum of 9-category z per game; FA = free agent in every league) ===');
     b.writeln('name | NBA team | pos | GP | MIN | PTS | REB | AST | 3PM | STL | BLK | TO | FG% (FGA) | FT% (FTA) | value | injury | '
         'owners | games left this week from today | games next week');
@@ -275,7 +275,7 @@ class AssistantData {
             (name: n, stats: {for (final c in allStatCategories) c: 0.0}, extra: const {});
         final drop = {for (final n in names('drop')) player(n).id};
         final roster = [...me.roster.where((p) => !drop.contains(p.id)), for (final n in names('add')) player(n)];
-        return jsonEncode(_projection(week, now(me.name), roster, now(opp.name), opp.roster));
+        return jsonEncode(_projection(l, week, now(me.name), roster, now(opp.name), opp.roster));
       case 'evaluate_trade':
         final l = league(input['league'] as String?);
         final me = team(l, input['team'] as String?);
@@ -300,7 +300,7 @@ class AssistantData {
         final ids = {for (final p in give) p.id};
         final after = [...me.roster.where((p) => !ids.contains(p.id)), ...receive];
         final week = currentWeek(l);
-        final range = fantasyWeekDates(week, schedule);
+        final range = fantasyWeekDates(week, schedule, weekEnds: l.weekEnds);
         final from = today.isBefore(range.start) ? range.start : today;
         final m = l.matchups.where((m) => m.week == week && (m.a.name == me.name || m.b.name == me.name)).firstOrNull;
         final result = <String, dynamic>{
@@ -317,8 +317,8 @@ class AssistantData {
           final mine = m.a.name == me.name ? m.a : m.b;
           final opp = m.a.name == me.name ? m.b : m.a;
           final oppRoster = team(l, opp.name).roster;
-          result['matchup_before'] = _projection(week, mine, me.roster, opp, oppRoster);
-          result['matchup_after'] = _projection(week, mine, after, opp, oppRoster);
+          result['matchup_before'] = _projection(l, week, mine, me.roster, opp, oppRoster);
+          result['matchup_after'] = _projection(l, week, mine, after, opp, oppRoster);
         }
         return jsonEncode(result);
       case 'week_games':
@@ -329,7 +329,7 @@ class AssistantData {
           roster: t.roster,
           playersById: byId,
           lineups: l.lineups[t.name],
-          range: fantasyWeekDates(week, schedule),
+          range: fantasyWeekDates(week, schedule, weekEnds: l.weekEnds),
           schedule: schedule,
           played: data.played,
           today: today,
@@ -370,8 +370,8 @@ class AssistantData {
     throw ArgumentError('Unknown tool $name');
   }
 
-  Map<String, dynamic> _projection(int week, TeamWeek me, List<Player> mine, TeamWeek opp, List<Player> theirs) {
-    final range = fantasyWeekDates(week, schedule);
+  Map<String, dynamic> _projection(LeagueInfo lg, int week, TeamWeek me, List<Player> mine, TeamWeek opp, List<Player> theirs) {
+    final range = fantasyWeekDates(week, schedule, weekEnds: lg.weekEnds);
     Map<StatCategory, double> proj(TeamWeek t, List<Player> r) => projectSide(
           now: t,
           roster: r,
