@@ -122,6 +122,30 @@ List<TeamPlayerWeek> teamWeekGames({
   ];
 }
 
+/// Games left in a matchup week. Yahoo's "Remaining" only counts through the current calendar
+/// week's Sunday, even when the matchup runs two weeks (week 7, All-Star). This adds the days after
+/// that Sunday through [range].end: each day, the roster players with a game who aren't out, at most
+/// [slots] (the active lineup spots).
+double weekGamesLeft(
+  double yahooRemaining, {
+  required List<Player> roster,
+  required NbaSchedule schedule,
+  required Map<String, InjuryEntry> injuries,
+  required ({DateTime start, DateTime end}) range,
+  DateTime? today,
+  int slots = 10,
+}) {
+  final t = today ?? usToday();
+  if (t.isBefore(range.start) || t.isAfter(range.end)) return yahooRemaining;
+  final sunday = DateTime(t.year, t.month, t.day + 7 - t.weekday);
+  var left = yahooRemaining;
+  for (var d = DateTime(sunday.year, sunday.month, sunday.day + 1); !d.isAfter(range.end); d = DateTime(d.year, d.month, d.day + 1)) {
+    final n = roster.where((p) => (schedule.teams[p.team]?.hasGameOn(d) ?? false) && availability(injuries[p.id], d) > 0).length;
+    left += min(n, slots);
+  }
+  return left;
+}
+
 /// Chance a player is available on [d]: Out until the listed return date, Day-To-Day at 75%.
 double availability(InjuryEntry? i, DateTime d) {
   if (i == null) return 1;

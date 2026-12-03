@@ -454,7 +454,12 @@ class MatchupScreen extends ConsumerWidget {
         () {
           final s = score(mine.me, mine.opp);
           final nowScore = score(now!.me, now.opp);
-          String games(TeamWeek t) => '${(t.extra['remaining'] ?? 0).round()}';
+          final schedule = ref.watch(scheduleProvider).value;
+          String games(TeamWeek t) {
+            final r = (t.extra['remaining'] ?? 0).toDouble();
+            if (schedule == null) return '${r.round()}';
+            return '${weekGamesLeft(r, roster: rosterOf(t.name), schedule: schedule, injuries: leagueData?.injuries ?? const {}, range: fantasyWeekDates(w.week, schedule, weekEnds: ref.watch(currentLeagueProvider).weekEnds)).round()}';
+          }
           return _Scoreboard(
             title: 'Week ${w.week} · $sideLabel vs ${mine.opp.name}',
             subtitle: showProjected

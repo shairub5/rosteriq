@@ -52,6 +52,19 @@ void main() {
     expect(mid.played + mid.left, sched.length);
   });
 
+  test('weekGamesLeft adds the second week of a two-week matchup to Yahoo\'s through-Sunday count', () {
+    final range = (start: DateTime(2026, 11, 30), end: DateTime(2026, 12, 13));
+    final p = _p('a', team: 'POR'), q = _p('b', team: 'POR'), out = _p('c', team: 'POR');
+    final injuries = {'c': InjuryEntry(playerId: 'c', name: 'Pc', team: 'POR', position: 'G', status: 'Out', detail: '', returnDate: '2026-12-20')};
+    final second = _schedule.teams['POR']!.games.where((d) => d.isAfter(DateTime(2026, 12, 6, 23)) && !d.isAfter(DateTime(2026, 12, 13, 23))).length;
+    final left = weekGamesLeft(30, roster: [p, q, out], schedule: _schedule, injuries: injuries, range: range, today: DateTime(2026, 12, 3));
+    expect(left, 30 + 2 * second);
+    // In the matchup's last calendar week Yahoo's count already covers everything.
+    expect(weekGamesLeft(12, roster: [p, q], schedule: _schedule, injuries: const {}, range: range, today: DateTime(2026, 12, 9)), 12);
+    // At most 10 starts a day.
+    expect(weekGamesLeft(0, roster: [for (var i = 0; i < 12; i++) _p('$i', team: 'POR')], schedule: _schedule, injuries: const {}, range: range, today: DateTime(2026, 12, 3)), 10 * second);
+  });
+
   test('categoryNeeds: toss-up, chase, hold, safe, out of reach (fewer TO wins)', () {
     final me = {for (final c in allStatCategories) c: 100.0}..[StatCategory.fgPct] = .480;
     final opp = {...me, StatCategory.pts: 104.0, StatCategory.reb: 108.0, StatCategory.ast: 92.0, StatCategory.stl: 60.0, StatCategory.to: 80.0, StatCategory.fgPct: .475};
