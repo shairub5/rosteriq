@@ -104,10 +104,10 @@ class AssistantData {
   String _date(DateTime d) =>
       '${const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][d.weekday - 1]} ${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}';
 
-  String _stats(TeamWeek t, [double Function(double remaining)? left]) => [
+  String _stats(TeamWeek t) => [
         for (final c in allStatCategories)
           '${c.label} ${c == StatCategory.fgPct || c == StatCategory.ftPct ? _pct(t.stats[c]!) : t.stats[c]!.round()}',
-        if (t.extra['remaining'] case final r?) 'games left ${(left?.call(r.toDouble()) ?? r).round()}',
+        if (t.extra['remaining'] case final r?) 'games left ${r.round()}',
         if (t.extra['gp'] case final g? when g > 0) 'played ${g.round()}',
       ].join(', ');
 
@@ -126,13 +126,9 @@ class AssistantData {
       for (final t in teams(l)) {
         b.writeln('- ${t.name}${t.name == myName(l) ? ' (ME)' : ''}: ${t.roster.map((p) => p.name).join(', ')}');
       }
-      b.writeln('Matchups (category totals; "games left" = starts remaining through the end of the matchup week):');
-      final rosters = {for (final t in teams(l)) t.name: t.roster};
-      double Function(double)? left(LeagueMatchup m, String name) => m.week != week
-          ? null
-          : (r) => weekGamesLeft(r, roster: rosters[name] ?? const [], schedule: schedule, injuries: data.injuries, range: range, today: today);
+      b.writeln('Matchups (category totals; "games left" = Yahoo starts remaining):');
       for (final m in [...l.matchups]..sort((a, b) => a.week.compareTo(b.week))) {
-        b.writeln('- W${m.week} ${m.a.name} [${_stats(m.a, left(m, m.a.name))}] vs ${m.b.name} [${_stats(m.b, left(m, m.b.name))}]');
+        b.writeln('- W${m.week} ${m.a.name} [${_stats(m.a)}] vs ${m.b.name} [${_stats(m.b)}]');
       }
       if (l.lineups.isNotEmpty) {
         b.writeln('Daily lineups saved (team -> days): '
