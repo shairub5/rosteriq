@@ -128,6 +128,11 @@ void main() {
       expect(m[1].stats['remaining'], 8);
     });
 
+    test('two-week totals over 999 keep their thousands separator out of the number', () {
+      final m = parseYahooMatchup(matchup.replaceFirst('<div>558</div>', '<div>1,059</div>'));
+      expect(m[0].stats['pts'], 1059);
+    });
+
     test('a finished week has remaining = 0', () {
       expect(parseYahooMatchup(matchup, isFinal: true)[0].stats['remaining'], 0);
     });

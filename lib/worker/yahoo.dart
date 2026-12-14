@@ -114,7 +114,7 @@ List<MatchupSide> parseYahooMatchup(String html, {bool isFinal = false}) {
   if (rows.length != 2) throw YahooParseError('matchup table has ${rows.length} teams');
   final games = RegExp(r'id="remaining-games".*?</div>\s*</div>', dotAll: true).firstMatch(html)?[0] ?? '';
   final spans = [for (final m in RegExp(r'<span>([^<]*)</span>').allMatches(games)) m[1]!];
-  num n(String s) => num.tryParse(s) ?? 0;
+  num n(String s) => num.tryParse(s.replaceAll(',', '')) ?? 0; // Yahoo writes 1,059
   return [
     for (final (i, row) in rows.indexed)
       () {
