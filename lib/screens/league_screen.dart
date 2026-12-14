@@ -78,7 +78,10 @@ class LeagueScreen extends ConsumerWidget {
                       count: mine.length,
                       size: size,
                       badge: 'You',
-                      onTap: () => ref.read(shellTabProvider.notifier).state = ShellTab.myTeam,
+                      onTap: () {
+                        Navigator.of(context).popUntil((r) => r.isFirst);
+                        ref.read(shellTabProvider.notifier).state = ShellTab.myTeam;
+                      },
                     ),
                     for (final t in league.teams) ...[
                       const Divider(indent: 16),

@@ -8,16 +8,28 @@ import '../state/league_data_provider.dart';
 import '../state/schedule_provider.dart';
 import '../state/settings_provider.dart';
 import '../widgets/common.dart';
+import 'assistant_screen.dart';
 
-/// App-bar gear that opens [SettingsScreen]; used on every tab.
+/// App-bar actions on every tab: Ask (the assistant) and the Settings gear.
 class SettingsButton extends StatelessWidget {
   const SettingsButton({super.key});
 
   @override
-  Widget build(BuildContext context) => IconButton(
-        icon: const Icon(Icons.settings_outlined),
-        tooltip: 'Settings',
-        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            icon: Icon(Icons.auto_awesome_rounded, color: Theme.of(context).colorScheme.primary),
+            tooltip: 'Ask Fantasy Analyzer',
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AssistantScreen())),
+          ),
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Settings',
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
+          ),
+          const SizedBox(width: 8),
+        ],
       );
 }
 

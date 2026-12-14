@@ -32,7 +32,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _OnboardingPage(
       icon: Icons.sports_basketball,
       title: 'Your season, live',
-      body: 'RosterIQ pulls this season\'s stats and the injury report every 30 minutes, '
+      body: 'Fantasy Analyzer pulls this season\'s stats and the injury report every 30 minutes, '
           'and compares every player across the 9 categories.',
     ),
     _OnboardingPage(

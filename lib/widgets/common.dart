@@ -89,3 +89,91 @@ class AsyncBody<T> extends StatelessWidget {
         data: builder,
       );
 }
+
+/// One choice in [showPickerSheet].
+typedef PickerOption<T> = ({T value, String label, String? subtitle});
+
+/// Bottom-sheet list of options with the current one checked; returns the pick (null if dismissed).
+Future<T?> showPickerSheet<T>(BuildContext context, {required String title, required List<PickerOption<T>> options, T? selected}) {
+  final theme = Theme.of(context);
+  return showModalBottomSheet<T>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    builder: (ctx) => ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.7),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(title, style: theme.textTheme.titleLarge),
+          ),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: 16),
+              children: [
+                for (final o in options)
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                    title: Text(o.label, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: o.value == selected ? FontWeight.w700 : null)),
+                    subtitle: o.subtitle == null ? null : Text(o.subtitle!),
+                    trailing: o.value == selected ? Icon(Icons.check_rounded, color: theme.colorScheme.primary) : null,
+                    onTap: () => Navigator.of(ctx).pop(o.value),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Compact rounded "label: value ▾" button that opens a picker; the modern stand-in for a form dropdown.
+class PickerChip extends StatelessWidget {
+  final String? label;
+  final String value;
+  final IconData? icon;
+  final VoidCallback onTap;
+  final bool emphasized;
+
+  const PickerChip({super.key, this.label, required this.value, this.icon, required this.onTap, this.emphasized = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = theme.colorScheme;
+    final fg = emphasized ? c.primary : c.onSurface;
+    return Material(
+      color: emphasized ? c.primaryContainer : c.surfaceContainerLowest,
+      shape: StadiumBorder(side: BorderSide(color: emphasized ? Colors.transparent : c.outlineVariant)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[Icon(icon, size: 18, color: fg), const SizedBox(width: 8)],
+                if (label != null)
+                  Text('$label  ', style: theme.textTheme.labelLarge?.copyWith(color: c.onSurfaceVariant, fontWeight: FontWeight.w500)),
+                Flexible(
+                  child: Text(value,
+                      overflow: TextOverflow.ellipsis, style: theme.textTheme.labelLarge?.copyWith(color: fg, fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(width: 2),
+                Icon(Icons.expand_more_rounded, size: 18, color: fg),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

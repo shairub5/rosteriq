@@ -20,7 +20,7 @@ import '../widgets/common.dart';
 import '../widgets/league_switcher.dart';
 import '../widgets/player_avatar.dart';
 import '../widgets/player_row.dart';
-import 'in_season_shell.dart';
+import 'league_screen.dart';
 import '../worker/espn.dart' show normalizeName;
 import 'matchup_screen.dart' show CategoryOutcome, categoryOutcome, sideOf;
 import 'my_team_screen.dart';
@@ -220,7 +220,7 @@ class WaiverWireScreen extends ConsumerWidget {
               _Banner(
                 icon: Icons.info_outline,
                 text: 'Top preseason players are hidden as "probably rostered" until all league rosters are entered.',
-                onTap: () => ref.read(shellTabProvider.notifier).state = ShellTab.league,
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LeagueScreen())),
               ),
               const SizedBox(height: 8),
             ],

@@ -174,7 +174,7 @@ String ordinal(int n) => '$n${n % 100 >= 11 && n % 100 <= 13 ? 'th' : const {1: 
 /// projected makes/attempts when the screenshot gave them. Null when there's nothing to project.
 /// [t]'s projected final for [week]: day by day from today, each day's 10 best healthy players at
 /// their season averages (see [projectSide]). Falls back to [projectWeek] until the schedule loads.
-TeamWeek? _projectTeam(WidgetRef ref, TeamWeek t, List<Player> roster, int week) {
+TeamWeek? projectTeam(WidgetRef ref, TeamWeek t, List<Player> roster, int week) {
   final data = ref.watch(leagueDataProvider).value;
   final schedule = ref.watch(scheduleProvider).value;
   final injuries = data?.injuries ?? const <String, InjuryEntry>{};
@@ -223,6 +223,21 @@ TeamWeek? projectWeek(TeamWeek t, List<Player> roster, Map<String, InjuryEntry> 
       StatCategory.to: t.stats[StatCategory.to]! + perGame((p) => p.to),
     },
   );
+}
+
+/// [name]'s players: mine from My Team, everyone else's from League (matched by name).
+List<Player> rosterOfTeam(WidgetRef ref, String name, String? myName) {
+  if (name == myName) return ref.watch(savedRosterPlayersProvider);
+  final byId = ref.watch(playersByIdProvider);
+  final ids = ref
+          .watch(leagueTeamsProvider)
+          .value
+          ?.teams
+          .where((t) => normalizeName(t.name) == normalizeName(name))
+          .firstOrNull
+          ?.playerIds ??
+      const <String>[];
+  return [for (final id in ids) ?byId[id]];
 }
 
 /// A week is over once both teams in a matchup show 0 games remaining (unknown counts as not over).
@@ -279,36 +294,49 @@ class MatchupScreen extends ConsumerWidget {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
               children: [
-                DropdownMenu<int>(
-                  key: ValueKey('period$selected'),
-                  initialSelection: selected,
-                  expandedInsets: EdgeInsets.zero,
-                  label: const Text('Period'),
-                  leadingIcon: const Icon(Icons.calendar_month_outlined),
-                  onSelected: (v) {
-                    ref.read(_selectedProvider.notifier).state = v;
-                    if (!ref.read(_keepProvider)) {
-                      ref.read(_compareProvider.notifier).state = null;
-                      ref.read(_sideProvider.notifier).state = null;
-                    }
-                  },
-                  dropdownMenuEntries: [
-                    for (final w in weeks.reversed)
-                      DropdownMenuEntry(
-                        value: w,
-                        label: w == weeks.last && !all.where((m) => m.week == w).every(isFinal) ? 'Week $w (current)' : 'Week $w',
+                Row(
+                  children: [
+                    Flexible(
+                      child: PickerChip(
+                        icon: Icons.calendar_today_rounded,
+                        value: selected == _season
+                            ? 'Season'
+                            : 'Week $selected${selected == weeks.last && !period.every(isFinal) ? ' · live' : ''}',
+                        onTap: () async {
+                          final v = await showPickerSheet<int>(
+                            context,
+                            title: 'Period',
+                            selected: selected,
+                            options: [
+                              for (final w in weeks.reversed)
+                                (
+                                  value: w,
+                                  label: 'Week $w',
+                                  subtitle: w == weeks.last && !all.where((m) => m.week == w).every(isFinal) ? 'In progress' : 'Final',
+                                ),
+                              (value: _season, label: 'Season', subtitle: 'Every week so far'),
+                            ],
+                          );
+                          if (v == null) return;
+                          ref.read(_selectedProvider.notifier).state = v;
+                          if (!ref.read(_keepProvider)) {
+                            ref.read(_compareProvider.notifier).state = null;
+                            ref.read(_sideProvider.notifier).state = null;
+                          }
+                        },
                       ),
-                    const DropdownMenuEntry(value: _season, label: 'Season'),
+                    ),
+                    const SizedBox(width: 8),
+                    SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: false, label: Text('Me')),
+                        ButtonSegment(value: true, label: Text('League')),
+                      ],
+                      selected: {league},
+                      onSelectionChanged: (v) => ref.read(_leagueViewProvider.notifier).state = v.first,
+                    ),
                   ],
-                ),
-                const SizedBox(height: 12),
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(value: false, label: Text('Me'), icon: Icon(Icons.person_outline)),
-                    ButtonSegment(value: true, label: Text('League'), icon: Icon(Icons.leaderboard_outlined)),
-                  ],
-                  selected: {league},
-                  onSelectionChanged: (v) => ref.read(_leagueViewProvider.notifier).state = v.first,
                 ),
                 const SizedBox(height: 12),
                 if (league)
@@ -354,26 +382,14 @@ class MatchupScreen extends ConsumerWidget {
     // Projected final: needs each side's roster (mine from My Team, others from League by name).
     final leagueData = ref.watch(leagueDataProvider).value;
     final byId = ref.watch(playersByIdProvider);
-    List<Player> rosterOf(String name) => name == myName
-        ? ref.watch(savedRosterPlayersProvider)
-        : [
-            for (final id in ref
-                    .watch(leagueTeamsProvider)
-                    .value
-                    ?.teams
-                    .where((t) => normalizeName(t.name) == normalizeName(name))
-                    .firstOrNull
-                    ?.playerIds ??
-                const <String>[])
-              ?byId[id],
-          ];
+    List<Player> rosterOf(String name) => rosterOfTeam(ref, name, myName);
     final live = isLatest && !week.every(isFinal);
     final wantProjected = ref.watch(_projectedProvider) && live;
     final projected = now == null || !wantProjected
         ? null
         : (
-            me: _projectTeam(ref, now.me, rosterOf(now.me.name), w.week),
-            opp: _projectTeam(ref, now.opp, rosterOf(now.opp.name), w.week),
+            me: projectTeam(ref, now.me, rosterOf(now.me.name), w.week),
+            opp: projectTeam(ref, now.opp, rosterOf(now.opp.name), w.week),
           );
     final showProjected = projected != null && (projected.me != null || projected.opp != null);
     final mine = now == null
@@ -383,60 +399,77 @@ class MatchupScreen extends ConsumerWidget {
             : now;
     return [
       if (mine != null) ...[
-        DropdownMenu<String>(
-          key: ValueKey('side${mine.me.name}'),
-          initialSelection: mine.me.name,
-          expandedInsets: EdgeInsets.zero,
-          label: const Text('Team'),
-          leadingIcon: const Icon(Icons.person_outline),
-          onSelected: (v) {
-            ref.read(_sideProvider.notifier).state = v;
-            // A new team starts against its real opponent this week (pinned by name when keeping).
-            ref.read(_compareProvider.notifier).state =
-                ref.read(_keepProvider) ? week.map((m) => sideOf(m, v)).nonNulls.firstOrNull?.opp.name : null;
-          },
-          dropdownMenuEntries: [
-            if (myName != null && teams.containsKey(myName)) DropdownMenuEntry(value: myName, label: '$myName (me)'),
-            for (final name in teams.keys.where((n) => n != myName).toList()..sort())
-              DropdownMenuEntry(value: name, label: name),
+        Row(
+          children: [
+            Flexible(
+              child: PickerChip(
+                value: isMe ? 'You' : mine.me.name,
+                emphasized: true,
+                onTap: () async {
+                  final v = await showPickerSheet<String>(
+                    context,
+                    title: 'Team',
+                    selected: mine.me.name,
+                    options: [
+                      if (myName != null && teams.containsKey(myName)) (value: myName, label: myName, subtitle: 'Me'),
+                      for (final name in teams.keys.where((n) => n != myName).toList()..sort()) (value: name, label: name, subtitle: null),
+                    ],
+                  );
+                  if (v == null) return;
+                  ref.read(_sideProvider.notifier).state = v;
+                  // A new team starts against its real opponent this week (pinned by name when keeping).
+                  ref.read(_compareProvider.notifier).state =
+                      ref.read(_keepProvider) ? week.map((m) => sideOf(m, v)).nonNulls.firstOrNull?.opp.name : null;
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text('vs', style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            ),
+            Flexible(
+              child: PickerChip(
+                value: mine.opp.name,
+                onTap: () async {
+                  final v = await showPickerSheet<String>(
+                    context,
+                    title: 'Compare with',
+                    selected: mine.opp.name,
+                    options: [
+                      (value: real!.opp.name, label: real.opp.name, subtitle: isMe ? 'My opponent this week' : 'Their opponent this week'),
+                      for (final name in teams.keys.where((n) => n != real.opp.name && n != sideName).toList()..sort())
+                        (value: name, label: name, subtitle: null),
+                    ],
+                  );
+                  // The name itself, even for the real opponent, so the pin holds it across weeks.
+                  if (v != null) ref.read(_compareProvider.notifier).state = v;
+                },
+              ),
+            ),
+            IconButton(
+              tooltip: 'Keep these teams when you change week',
+              isSelected: ref.watch(_keepProvider),
+              icon: const Icon(Icons.push_pin_outlined),
+              selectedIcon: Icon(Icons.push_pin, color: theme.colorScheme.primary),
+              onPressed: () {
+                final v = !ref.read(_keepProvider);
+                ref.read(_keepProvider.notifier).state = v;
+                // Pin the two teams on screen, including an untouched default (my real matchup).
+                if (v) {
+                  ref.read(_sideProvider.notifier).state = mine.me.name;
+                  ref.read(_compareProvider.notifier).state = mine.opp.name;
+                }
+              },
+            ),
           ],
-        ),
-        const SizedBox(height: 12),
-        DropdownMenu<String>(
-          key: ValueKey('cmp${mine.me.name}${mine.opp.name}'),
-          initialSelection: mine.opp.name,
-          expandedInsets: EdgeInsets.zero,
-          label: const Text('Compare with'),
-          leadingIcon: const Icon(Icons.compare_arrows),
-          // The name itself, even for the real opponent, so Keep selection holds it across weeks.
-          onSelected: (v) => ref.read(_compareProvider.notifier).state = v,
-          dropdownMenuEntries: [
-            DropdownMenuEntry(value: real!.opp.name, label: '${real.opp.name} (${isMe ? 'my' : 'their'} opponent)'),
-            for (final name in teams.keys.where((n) => n != real.opp.name && n != sideName).toList()..sort())
-              DropdownMenuEntry(value: name, label: name),
-          ],
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: const Text('Keep selection'),
-          subtitle: const Text('Same teams when you change week'),
-          value: ref.watch(_keepProvider),
-          onChanged: (v) {
-            ref.read(_keepProvider.notifier).state = v;
-            // Pin the two teams on screen, including an untouched default (my real matchup).
-            if (v) {
-              ref.read(_sideProvider.notifier).state = mine.me.name;
-              ref.read(_compareProvider.notifier).state = mine.opp.name;
-            }
-          },
         ),
         if (live) ...[
           const SizedBox(height: 12),
           SegmentedButton<bool>(
+            showSelectedIcon: false,
             segments: const [
-              ButtonSegment(value: false, label: Text('Now'), icon: Icon(Icons.schedule)),
-              ButtonSegment(value: true, label: Text('Projected final'), icon: Icon(Icons.trending_up)),
+              ButtonSegment(value: false, label: Text('Now')),
+              ButtonSegment(value: true, label: Text('Projected final')),
             ],
             selected: {wantProjected},
             onSelectionChanged: (v) => ref.read(_projectedProvider.notifier).state = v.first,

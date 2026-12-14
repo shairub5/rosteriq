@@ -171,7 +171,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ask RosterIQ'),
+        title: const Text('Ask Fantasy Analyzer'),
         actions: [
           IconButton(icon: const Icon(Icons.key_outlined), tooltip: 'API key', onPressed: _editKey),
           IconButton(

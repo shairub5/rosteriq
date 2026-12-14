@@ -50,7 +50,7 @@ const botCommands = [
 const fantraxSyncRequestedKey = 'fantraxSyncRequestedAt';
 
 String helpText() => [
-      'RosterIQ bot commands:',
+      'Fantasy Analyzer bot commands:',
       for (final (c, d) in botCommands) '/$c - $d',
       '',
       'Screenshots:',

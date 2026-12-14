@@ -15,7 +15,8 @@ class LeagueTitle extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final leagues = ref.watch(leagueDataProvider).value?.leagues ?? const [];
-    if (leagues.length < 2) return Text(title);
+    final big = theme.textTheme.headlineSmall?.copyWith(color: theme.colorScheme.onSurface);
+    if (leagues.length < 2) return Text(title, style: big);
     final current = ref.watch(currentLeagueProvider);
 
     return InkWell(
@@ -57,19 +58,25 @@ class LeagueTitle extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(title),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    current.name,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
+            Text(title, style: big),
+            const SizedBox(height: 4),
+            // The league as a small pill under the big page title.
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 3, 6, 3),
+              decoration: BoxDecoration(color: theme.colorScheme.primaryContainer, borderRadius: BorderRadius.circular(99)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      current.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w700),
+                    ),
                   ),
-                ),
-                Icon(Icons.arrow_drop_down, size: 20, color: theme.colorScheme.primary),
-              ],
+                  Icon(Icons.expand_more_rounded, size: 16, color: theme.colorScheme.primary),
+                ],
+              ),
             ),
           ],
         ),
