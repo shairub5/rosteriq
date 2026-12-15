@@ -55,11 +55,47 @@ Map<String, dynamic> applyFantraxRosters(
   return {...league, 'teams': teams, 'fantraxSyncedAt': now.toIso8601String()};
 }
 
-Future<List<({String team, List<String> names})>> fetchFantraxRosters(String leagueId) async =>
-    parseFantraxRosters(
-      await _getJson('$_base/getTeamRosters?leagueId=$leagueId'),
-      await _getJson('$_base/getPlayerIds?sport=NBA'),
-    );
+Future<List<({String team, List<String> names})>> fetchFantraxRosters(String leagueId, Map<String, dynamic> playerIds) async =>
+    parseFantraxRosters(await _getJson('$_base/getTeamRosters?leagueId=$leagueId'), playerIds);
+
+Future<Map<String, dynamic>> fetchFantraxPlayerIds() => _getJson('$_base/getPlayerIds?sport=NBA');
+
+/// Every team's roster on one lineup day (a daily roster period), as getTeamRosters returns it.
+Future<Map<String, dynamic>> fetchFantraxRosterPeriod(String leagueId, int period) =>
+    _getJson('$_base/getTeamRosters?leagueId=$leagueId&period=$period');
+
+/// One lineup day's getTeamRosters -> team name -> [{name, slot, min}] in the shape [mergeLineups]
+/// takes. Active players keep their position; reserve becomes BN and injured reserve IL, so their
+/// games don't count as played. Fantrax gives no minutes (null): the app checks box scores instead.
+Map<String, List<Map<String, dynamic>>> parseFantraxLineup(Map<String, dynamic> rosters, Map<String, dynamic> playerIds) => {
+      for (final t in (rosters['rosters'] as Map<String, dynamic>).values)
+        t['teamName'] as String: [
+          for (final r in (t['rosterItems'] as List).cast<Map<String, dynamic>>())
+            if (playerIds[r['id']]?['name'] case final String n)
+              {
+                'name': _firstLast(n),
+                'slot': switch (r['status']) {
+                  'ACTIVE' => r['position'] as String? ?? 'Util',
+                  'INJURED_RESERVE' => 'IL',
+                  _ => 'BN',
+                },
+                'min': null,
+              },
+        ],
+    };
+
+/// Lineup days of scoring period [week] that have started by [now]: roster period number -> its US
+/// game date "YYYYMMDD" (a roster period starts on the evening of its game day).
+Map<int, String> fantraxLineupDays(Map<String, dynamic> leagueInfo, int week, DateTime now) {
+  final wk = (leagueInfo['scoringPeriods'] as List).cast<Map<String, dynamic>>().where((p) => p['number'] == week).firstOrNull;
+  if (wk == null) return const {};
+  final from = _fantraxDate(wk['startDate'] as String), to = _fantraxDate(wk['endDate'] as String);
+  return {
+    for (final p in ((leagueInfo['rosterPeriods'] as List?) ?? const []).cast<Map<String, dynamic>>())
+      if (_fantraxDate(p['startDate'] as String) case final start when !start.isBefore(from) && start.isBefore(to) && !start.isAfter(now))
+        p['number'] as int: (p['startDate'] as String).substring(0, 10).replaceAll('-', ''),
+  };
+}
 
 Future<Map<String, dynamic>> fetchFantraxLeagueInfo(String leagueId) =>
     _getJson('$_base/getLeagueInfo?leagueId=$leagueId');

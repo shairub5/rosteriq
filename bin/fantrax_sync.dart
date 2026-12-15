@@ -14,6 +14,7 @@ import 'package:rosteriq/worker/cookies.dart';
 import 'package:rosteriq/worker/fantrax.dart';
 import 'package:rosteriq/worker/league_bot.dart';
 import 'package:rosteriq/worker/telegram.dart';
+import 'package:rosteriq/worker/yahoo.dart' show mergeLineups;
 
 Future<void> main(List<String> args) async {
   final di = args.indexOf('--dump');
@@ -39,16 +40,35 @@ Future<void> main(List<String> args) async {
     final id = l['fantraxLeagueId'] as String?;
     if (id == null) continue;
     var league = l;
+    Map<String, dynamic>? playerIds;
     try {
-      league = applyFantraxRosters(league, await fetchFantraxRosters(id), players, now);
+      playerIds = await fetchFantraxPlayerIds();
+      league = applyFantraxRosters(league, await fetchFantraxRosters(id, playerIds), players, now);
       stdout.writeln('${league['name']}: ${(league['teams'] as List).length} rosters');
     } catch (e) {
       stderr.writeln('${league['name']}: roster sync failed: $e');
     }
     try {
-      league = {...league, 'weekEnds': fantraxWeekEnds(await fetchFantraxLeagueInfo(id))};
+      final info = await fetchFantraxLeagueInfo(id);
+      league = {...league, 'weekEnds': fantraxWeekEnds(info)};
+      // Daily lineups (public API, no login): who was active vs. on the bench each day of this
+      // week, and of last week while it's still being shown, so bench games don't count as played.
+      if (playerIds != null) {
+        final days = {
+          if (justEndedScoringPeriod(info, now) case final w?) ...fantraxLineupDays(info, w, now),
+          if (currentScoringPeriod(info, now) case final w?) ...fantraxLineupDays(info, w, now),
+        };
+        final fresh = <String, Map<String, dynamic>>{};
+        for (final MapEntry(key: period, value: ymd) in days.entries) {
+          for (final MapEntry(key: team, value: rows) in parseFantraxLineup(await fetchFantraxRosterPeriod(id, period), playerIds).entries) {
+            (fresh[team] ??= {})[ymd] = rows;
+          }
+        }
+        league = {...league, 'lineups': mergeLineups(league['lineups'] as Map<String, dynamic>?, fresh, players, now)};
+        stdout.writeln('${league['name']}: lineups for ${days.length} days');
+      }
     } catch (e) {
-      stderr.writeln('${league['name']}: week calendar failed: $e');
+      stderr.writeln('${league['name']}: week calendar / lineups failed: $e');
     }
 
     final entry = league['fantraxCookie'] as Map<String, dynamic>?;

@@ -112,4 +112,48 @@ void main() {
     expect(cookieState(cookieEntry(sealed, now)), 'ok');
     expect(cookieState({...cookieEntry(sealed, now), 'expiredAt': now.toIso8601String()}), 'expired');
   });
+
+  test('parseFantraxLineup: active keeps the position, reserve is BN, injured reserve IL', () {
+    final l = parseFantraxLineup({
+      'period': 56,
+      'rosters': {
+        't1': {
+          'teamName': 'Shaide',
+          'rosterItems': [
+            {'id': 'a', 'position': 'SG', 'status': 'ACTIVE'},
+            {'id': 'b', 'position': 'G', 'status': 'RESERVE'},
+            {'id': 'c', 'position': 'PG', 'status': 'INJURED_RESERVE'},
+            {'id': 'zz', 'position': 'C', 'status': 'ACTIVE'},
+          ],
+        },
+      },
+    }, {
+      'a': {'name': 'Maxey, Tyrese'},
+      'b': {'name': 'Hield, Buddy'},
+      'c': {'name': "Fox, De'Aaron"},
+    });
+    expect(l, {
+      'Shaide': [
+        {'name': 'Tyrese Maxey', 'slot': 'SG', 'min': null},
+        {'name': 'Buddy Hield', 'slot': 'BN', 'min': null},
+        {'name': "De'Aaron Fox", 'slot': 'IL', 'min': null},
+      ],
+    });
+  });
+
+  test('fantraxLineupDays: the week\'s roster periods that have started, by game date', () {
+    final info = {
+      'scoringPeriods': [
+        {'number': 8, 'startDate': '2026-12-14T19:00:00.0-0500', 'endDate': '2026-12-21T18:59:59.0-0500'},
+      ],
+      'rosterPeriods': [
+        {'number': 55, 'startDate': '2026-12-13T15:30:00.0-0500', 'endDate': '2026-12-14T18:59:59.0-0500'},
+        {'number': 56, 'startDate': '2026-12-14T19:00:00.0-0500', 'endDate': '2026-12-15T19:59:59.0-0500'},
+        {'number': 57, 'startDate': '2026-12-15T20:00:00.0-0500', 'endDate': '2026-12-16T18:59:59.0-0500'},
+      ],
+    };
+    expect(fantraxLineupDays(info, 8, DateTime.utc(2026, 12, 15, 8)), {56: '20261214'});
+    expect(fantraxLineupDays(info, 8, DateTime.utc(2026, 12, 16, 2)), {56: '20261214', 57: '20261215'});
+    expect(fantraxLineupDays(info, 9, DateTime.utc(2026, 12, 16)), isEmpty);
+  });
 }

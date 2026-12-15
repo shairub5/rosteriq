@@ -1,0 +1,51 @@
+# Fantasy Analyzer (RosterIQ)
+
+Flutter iPhone app for two NBA fantasy leagues (9-cat H2H):
+- **Jerusalem League** (Yahoo, league 1623): my team is "Ironi shaide" (team id 1). Stored as `league` in `snapshot.json`.
+- **Fantrax League** (`leagues[0]`, id nqdv8epumt8jbcgt): my team is "Shaide" ("My Team" in the snapshot).
+
+Data lives in `snapshot.json` on the `data` branch, which GitHub jobs force-push. Always clone it fresh, never edit an old copy.
+
+Never make roster moves (adds, drops, lineups, trades) in Yahoo or Fantrax. The user does those.
+
+## Command: "sync"
+"sync" means **sync both leagues**, in this order:
+
+1. **Yahoo, through the user's Chrome (Claude in Chrome).**
+   - Never use cookie scraping or a headless login.
+   - Open a tab on `https://basketball.fantasysports.yahoo.com/nba/1623`. It's already logged in.
+   - Run one in-page `javascript_tool` script. The latest copy is `syncNN.js` in the session scratchpad, or rebuild it from the parsers in `lib/worker/yahoo.dart`. The script:
+     - Sets `window.__prev` to the last published rosters.
+     - Fetches the 12 team pages (`/nba/1623/1..12`) and the current week's 6 matchup links from the league page, with 4–8 s between requests.
+     - Fetches daily lineups (`/nba/1623/<id>?date=YYYY-MM-DD`) for team 1 and my current opponent, for each day of the week so far.
+     - Builds `{fetchedAt, teams, matchups, lineups, weekEnds}`.
+     - Reports length, checksum `h=(h*31+byte)%1000000007`, roster changes against `__prev`, and any `fgPct==0` with `fga>0`.
+   - Strip commas from numbers ("1,059").
+   - On the Monday after a week ends, also re-fetch last week's 6 matchups (`matchup?week=N&mid1=&mid2=`) with `remaining=0`.
+   - Read `window.__r` back in ~700-char slices. Rebuild yahoo.json in Python with `json.dumps(ensure_ascii=False, separators=(',',':'))` and check that length and checksum match the browser's.
+   - Publish: commit yahoo.json as an orphan commit and force-push it to the `yahoo` branch. The scratchpad repo has no remote, so push to `$(git remote get-url origin)`.
+2. `gh workflow run scrape.yml` → wait until it finishes (`gh run watch`).
+3. `gh workflow run fantrax.yml` → wait. It also saves each day's Fantrax lineup (public API, roster periods), so bench games don't count as played. It shares the `data-branch` concurrency group with scrape.yml, so run them one after the other.
+4. Verify in the fresh `data` branch `snapshot.json`: `league.yahooSyncedAt` equals the new fetchedAt, and `leagues[0].fantraxSyncedAt` is fresh. Report any roster changes.
+
+## Command: "analyze"
+"analyze" means **analyze this week's matchup in both leagues** (sync first if the data is more than a few hours old):
+- Start from the current week's totals so far. Yahoo gives FGM/FGA, FTM/FTA and games remaining; Fantrax gives no attempts, so estimate them from PTS and the percentages.
+- Project the rest of the week:
+  - Use each player's per-game season averages (`players` in the snapshot).
+  - Use the NBA schedule in `assets/data/nba_schedule.json` (refresh it with `data_prep/fetch_nba_schedule.py` if it's stale).
+  - Discount for injuries (`injuries`: Out → 0 until `returnDate`, otherwise 0.75).
+  - Each day, count the top 10 starters by `totalZ`. Yahoo and Fantrax both start 10.
+- Win probability per category: a normal approximation for counting stats (variance ≈ 1.3 × the projected rest-of-week totals; TO is reversed). For FG% and FT%, use binomial variance on the remaining attempts.
+- Report:
+  - Per category: my projected total vs. the opponent's and my win %.
+  - Expected categories won, and P(≥5) / P(≥6) via Poisson-binomial.
+  - Full days (more than 10 players playing): who to sit.
+  - Actionable moves: streamers who add games on light days, and which categories they swing.
+- Answer in English unless the user writes in Hebrew.
+
+## Install on the phone
+Install only to device `00008150-00050C3A3CF8401C`, never "Shir's iPhone".
+- Build: `flutter build ios --release --dart-define-from-file=secrets.json`
+- Install: `xcrun devicectl device install app --device 00008150-00050C3A3CF8401C build/ios/iphoneos/Runner.app`
+- Free signing expires after 7 days. The phone must be unlocked and on the Mac's Wi-Fi.

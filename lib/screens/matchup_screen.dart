@@ -601,7 +601,7 @@ class MatchupScreen extends ConsumerWidget {
                       oppLabel: mine.opp.name,
                       showLeft: current,
                       caption: '${_md(range.start)} – ${_md(range.end)} · played = games in the lineup'
-                          '${lineups[mine.me.name] == null ? ' (box scores until a Yahoo sync saves lineups)' : ''}'
+                          '${lineups[mine.me.name] == null ? ' (box scores until a sync saves lineups)' : ''}'
                           '${current ? ', left = NBA schedule from today' : ''}',
                     ),
                   ),
