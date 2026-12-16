@@ -61,26 +61,27 @@ void main() {
       {'object2': '9 (Dec 21 - Dec 27)', 'object1': 9},
       {'object2': '10 (Dec 28 - Jan 3)', 'object1': 10},
     ],
-    'displayedSelections': {'period': 8, 'date': '2026-12-15'},
+    'displayedSelections': {'period': 1, 'date': '2026-10-20'},
   };
 
   test('parseFantraxCalendar: week dates from the labels, the year rolling over in January', () {
-    final cal = parseFantraxCalendar(live);
+    final cal = parseFantraxCalendar(live, DateTime(2026, 12, 16));
     expect(cal.seasonStart, DateTime.utc(2026, 10, 20));
     expect(cal.current, 8);
     expect(cal.weeks.map((w) => w.week), [1, 7, 8, 9, 10]);
     expect(fantraxWeekEnds(cal), ['2026-10-25', '2026-12-13', '2026-12-20', '2026-12-27', '2027-01-03']);
+    expect(parseFantraxCalendar(live, DateTime(2027, 6)).current, 1); // off-season: the week Fantrax shows
   });
 
   test('fantraxWeeksToSync: last week while it is recent, the current week, the next from the day before', () {
-    final cal = parseFantraxCalendar(live);
+    final cal = parseFantraxCalendar(live, DateTime(2026, 12, 16));
     expect(fantraxWeeksToSync(cal, DateTime(2026, 12, 16)), [(week: 7, isFinal: true), (week: 8, isFinal: false)]);
     expect(fantraxWeeksToSync(cal, DateTime(2026, 12, 20)), [(week: 7, isFinal: true), (week: 8, isFinal: false), (week: 9, isFinal: false)]);
     expect(fantraxWeeksToSync(cal, DateTime(2026, 12, 22)), [(week: 8, isFinal: false)]); // week 7 ended 9 days ago
   });
 
   test('fantraxLineupDays: the week\'s past days, numbered from the season\'s first day', () {
-    final cal = parseFantraxCalendar(live);
+    final cal = parseFantraxCalendar(live, DateTime(2026, 12, 16));
     expect(fantraxLineupDays(cal, 8, DateTime(2026, 12, 16)), {56: '20261214', 57: '20261215'});
     expect(fantraxLineupDays(cal, 8, DateTime(2026, 12, 14)), isEmpty);
     expect(fantraxLineupDays(cal, 10, DateTime(2027, 1, 2)).values, ['20261228', '20261229', '20261230', '20261231', '20270101']);

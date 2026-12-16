@@ -51,8 +51,11 @@ Future<void> main(List<String> args) async {
     try {
       final cookie = await decryptCookie(entry['sealed'] as String, key);
       Future<void> pause() => Future<void>.delayed(Duration(milliseconds: 800 + Random().nextInt(1200)));
-      final current = await fetchFantraxCurrent(id, cookie);
-      final cal = parseFantraxCalendar(current);
+      final us = now.subtract(const Duration(hours: 5)); // games are dated by US (Eastern) day
+      final today = DateTime(us.year, us.month, us.day);
+      // Any week's live scoring carries the calendar; week 1 always exists.
+      final cal = parseFantraxCalendar(await fetchFantraxLiveScoring(id, cookie, 1), today);
+      final current = await fetchFantraxLiveScoring(id, cookie, cal.current);
       league = {...league, 'weekEnds': fantraxWeekEnds(cal)};
       final teamNames = {for (final t in (current['fantasyTeams'] as List)) t['id'] as String: t['name'] as String};
       final myName = normalizeName(league['myName'] as String? ?? '');
@@ -70,13 +73,11 @@ Future<void> main(List<String> args) async {
 
       // Week totals, plus who was active vs. on the bench each past day for me and my opponent, so
       // bench games don't count as played. Days of a finished week are fetched once.
-      final us = now.subtract(const Duration(hours: 5)); // games are dated by US (Eastern) day
-      final today = DateTime(us.year, us.month, us.day);
       final stored = (league['lineups'] as Map<String, dynamic>?) ?? const {};
       final fresh = <String, Map<String, dynamic>>{};
       var lineupDays = 0;
       for (final (:week, :isFinal) in fantraxWeeksToSync(cal, today)) {
-        final live = week == cal.current && !isFinal ? current : await fetchFantraxLiveScoring(id, cookie, week);
+        final live = week == cal.current ? current : await fetchFantraxLiveScoring(id, cookie, week);
         if (dumpDir != null) File('$dumpDir/fantrax_live_$week.json').writeAsStringSync(jsonEncode(live));
         var matchups = [...((league['matchups'] as List?) ?? const []).cast<Map<String, dynamic>>()];
         final pairs = parseFantraxLiveScoring(live, isFinal: isFinal);

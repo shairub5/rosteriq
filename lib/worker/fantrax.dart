@@ -35,13 +35,13 @@ Map<String, dynamic> applyFantraxRosters(
 }
 
 /// The season calendar, read from any live-scoring response: day 1 of the season, each matchup
-/// week's first and last US date, and the week Fantrax currently shows. (Fantrax's public API
+/// week's first and last US date, and the current week. (Fantrax's public API
 /// started demanding an API key on 2026-12-16, so everything comes from the logged-in fxpa calls.)
 typedef FantraxCalendar = ({DateTime seasonStart, List<({int week, DateTime start, DateTime end})> weeks, int current});
 
 const _months = {'Jan': 1, 'Feb': 2, 'Mar': 3, 'Apr': 4, 'May': 5, 'Jun': 6, 'Jul': 7, 'Aug': 8, 'Sep': 9, 'Oct': 10, 'Nov': 11, 'Dec': 12};
 
-FantraxCalendar parseFantraxCalendar(Map<String, dynamic> live) {
+FantraxCalendar parseFantraxCalendar(Map<String, dynamic> live, DateTime today) {
   final first = ((live['dates'] as List).first as Map)['object1'] as String; // "2026-10-20"
   final start = DateTime.utc(int.parse(first.substring(0, 4)), int.parse(first.substring(5, 7)), int.parse(first.substring(8, 10)));
   // Labels have no year: months before the season's first month are in the next calendar year.
@@ -56,7 +56,11 @@ FantraxCalendar parseFantraxCalendar(Map<String, dynamic> live) {
       if (re.firstMatch(p['object2'] as String) case final m?)
         (week: p['object1'] as int, start: day(m[1]!, m[2]!), end: day(m[3]!, m[4]!)),
   ]..sort((a, b) => a.week.compareTo(b.week));
-  return (seasonStart: start, weeks: weeks, current: (live['displayedSelections'] as Map)['period'] as int);
+  // The current week is the one containing today; between weeks or off-season, the one Fantrax shows.
+  final t = DateTime.utc(today.year, today.month, today.day);
+  final current = weeks.where((w) => !t.isBefore(w.start) && !t.isAfter(w.end)).firstOrNull?.week ??
+      (live['displayedSelections'] as Map)['period'] as int;
+  return (seasonStart: start, weeks: weeks, current: current);
 }
 
 String _ymd(DateTime d, [String sep = '-']) =>
@@ -106,9 +110,6 @@ List<Map<String, dynamic>> parseFantraxRosterInfo(Map<String, dynamic> data) => 
             },
     ];
 
-/// Live scoring with no week given: the current week, and the calendar.
-Future<Map<String, dynamic>> fetchFantraxCurrent(String leagueId, String cookie) =>
-    fantraxRequest(leagueId, cookie, 'getLiveScoringStats', {'newView': true, 'playerViewType': '1', 'sppId': '-1', 'viewType': '2'});
 
 /// One team's roster on lineup day [period] (today when null).
 Future<Map<String, dynamic>> fetchFantraxRosterInfo(String leagueId, String cookie, String teamId, {int? period}) =>
@@ -134,7 +135,12 @@ Future<Map<String, dynamic>> fantraxRequest(
   if (res.statusCode != 200) throw Exception('Fantrax $method -> ${res.statusCode}');
   final j = jsonDecode(res.body) as Map<String, dynamic>;
   final first = (j['responses'] as List?)?.firstOrNull as Map<String, dynamic>?;
-  if (isFantraxLoggedOut(j) || first?['data'] == null) throw FantraxLoggedOut();
+  if (isFantraxLoggedOut(j) || (first?['pageError'] as Map?)?['code'] == 'WARNING_NOT_LOGGED_IN') throw FantraxLoggedOut();
+  if (first?['data'] == null) {
+    // Not a login problem: say what Fantrax answered (never the cookie).
+    final err = (first?['pageError'] ?? j['pageError'] ?? first?.keys.toList() ?? j.keys.toList()).toString();
+    throw Exception('Fantrax $method: no data (${err.length > 200 ? err.substring(0, 200) : err})');
+  }
   return first!['data'] as Map<String, dynamic>;
 }
 
@@ -194,7 +200,7 @@ List<List<MatchupSide>> parseFantraxLiveScoring(Map<String, dynamic> data, {bool
 /// True when [cookie] gets live scoring for the current week.
 Future<bool> fantraxCookieWorks(String leagueId, String cookie) async {
   try {
-    await fetchFantraxCurrent(leagueId, cookie);
+    await fetchFantraxLiveScoring(leagueId, cookie, 1);
     return true;
   } on FantraxLoggedOut {
     return false;
