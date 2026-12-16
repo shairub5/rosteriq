@@ -10,7 +10,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:rosteriq/engine/matchup_needs.dart' show usToday;
 import 'package:rosteriq/models/player.dart';
 import 'package:rosteriq/worker/cookies.dart';
 import 'package:rosteriq/worker/fantrax.dart';
@@ -71,7 +70,8 @@ Future<void> main(List<String> args) async {
 
       // Week totals, plus who was active vs. on the bench each past day for me and my opponent, so
       // bench games don't count as played. Days of a finished week are fetched once.
-      final today = usToday(now);
+      final us = now.subtract(const Duration(hours: 5)); // games are dated by US (Eastern) day
+      final today = DateTime(us.year, us.month, us.day);
       final stored = (league['lineups'] as Map<String, dynamic>?) ?? const {};
       final fresh = <String, Map<String, dynamic>>{};
       var lineupDays = 0;
