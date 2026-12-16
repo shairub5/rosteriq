@@ -115,56 +115,6 @@ List<Map<String, dynamic>> parseFantraxRosterInfo(Map<String, dynamic> data) => 
 Future<Map<String, dynamic>> fetchFantraxRosterInfo(String leagueId, String cookie, String teamId, {int? period}) =>
     fantraxRequest(leagueId, cookie, 'getTeamRosterInfo', {'teamId': teamId, if (period != null) 'period': '$period'});
 
-/// Session cookies Fantrax sets during a run (JSESSIONID etc.), sent back on later calls like a
-/// browser would: some calls (getTeamRosterInfo) fail on a fresh session per request.
-final _session = <String, String>{};
-
-String _withSession(String cookie) {
-  if (_session.isEmpty) return cookie;
-  final base = {
-    for (final part in cookie.split(';'))
-      if (part.trim().split('=') case [final k, ...final v] when k.isNotEmpty) k.trim(): v.join('='),
-  }..addAll(_session);
-  return base.entries.map((e) => '${e.key}=${e.value}').join('; ');
-}
-
-void _keepSession(String? setCookie) {
-  if (setCookie == null) return;
-  // Several Set-Cookie headers arrive comma-joined; Expires dates contain commas too.
-  for (final c in setCookie.split(RegExp(r',(?=\s*[A-Za-z0-9_.\-]+=)'))) {
-    final nv = c.split(';').first.trim();
-    final i = nv.indexOf('=');
-    if (i > 0) _session[nv.substring(0, i)] = nv.substring(i + 1);
-  }
-}
-
-/// Loads the league's roster page once, like opening it in a browser, so Fantrax starts a server
-/// session (its Set-Cookie is kept for the run's fxpa calls). Returns the cookie names it set.
-Future<List<String>> fantraxStartSession(String leagueId, String cookie) async {
-  final before = {..._session.keys};
-  final client = http.Client();
-  try {
-    var url = Uri.parse('https://www.fantrax.com/fantasy/league/$leagueId/team/roster');
-    for (var hop = 0; hop < 5; hop++) {
-      final req = http.Request('GET', url)
-        ..followRedirects = false
-        ..headers.addAll({'Cookie': _withSession(cookie), 'User-Agent': _userAgent, 'Accept': 'text/html'});
-      final res = await client.send(req);
-      _keepSession(res.headers['set-cookie']);
-      await res.stream.drain<void>();
-      final loc = res.headers['location'];
-      if (res.isRedirect && loc != null) {
-        url = url.resolve(loc);
-      } else {
-        break;
-      }
-    }
-  } finally {
-    client.close();
-  }
-  return [for (final k in _session.keys) if (!before.contains(k)) k];
-}
-
 /// One logged-in fxpa call; returns the first response's `data`. Throws [FantraxLoggedOut].
 Future<Map<String, dynamic>> fantraxRequest(
   String leagueId,
@@ -176,7 +126,7 @@ Future<Map<String, dynamic>> fantraxRequest(
     Uri.parse('https://www.fantrax.com/fxpa/req?leagueId=$leagueId'),
     headers: {
       'Content-Type': 'application/json',
-      'Cookie': _withSession(cookie),
+      'Cookie': cookie,
       'User-Agent': _userAgent,
       'Origin': 'https://www.fantrax.com',
       'Referer': 'https://www.fantrax.com/fantasy/league/$leagueId/team/roster',
@@ -193,7 +143,6 @@ Future<Map<String, dynamic>> fantraxRequest(
       'tz': 'America/New_York',
     }),
   );
-  _keepSession(res.headers['set-cookie']);
   if (res.statusCode == 401 || res.statusCode == 403) throw FantraxLoggedOut();
   if (res.statusCode != 200) throw Exception('Fantrax $method -> ${res.statusCode}');
   final j = jsonDecode(res.body) as Map<String, dynamic>;
@@ -202,8 +151,7 @@ Future<Map<String, dynamic>> fantraxRequest(
   if (first?['data'] == null) {
     // Not a login problem: say what Fantrax answered (never the cookie).
     final err = (first?['pageError'] ?? j['pageError'] ?? first?.keys.toList() ?? j.keys.toList()).toString();
-    final names = _withSession(cookie).split(';').map((p) => p.split('=').first.trim()).join(',');
-    throw Exception('Fantrax $method: no data (${err.length > 200 ? err.substring(0, 200) : err}) cookies: $names');
+    throw Exception('Fantrax $method: no data (${err.length > 200 ? err.substring(0, 200) : err})');
   }
   return first!['data'] as Map<String, dynamic>;
 }

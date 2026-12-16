@@ -50,7 +50,6 @@ Future<void> main(List<String> args) async {
     }
     try {
       final cookie = await decryptCookie(entry['sealed'] as String, key);
-      stdout.writeln('${league['name']}: session cookies ${await fantraxStartSession(id, cookie)}');
       Future<void> pause() => Future<void>.delayed(Duration(milliseconds: 800 + Random().nextInt(1200)));
       final us = now.subtract(const Duration(hours: 5)); // games are dated by US (Eastern) day
       final today = DateTime(us.year, us.month, us.day);
@@ -58,7 +57,11 @@ Future<void> main(List<String> args) async {
       final cal = parseFantraxCalendar(await fetchFantraxLiveScoring(id, cookie, 1), today);
       final current = await fetchFantraxLiveScoring(id, cookie, cal.current);
       league = {...league, 'weekEnds': fantraxWeekEnds(cal)};
-      final teamNames = {for (final t in (current['fantasyTeams'] as List)) t['id'] as String: t['name'] as String};
+      // Real teams only: the list also has the *Bye* (-1) and *TBD* (-2) placeholders.
+      final teamNames = {
+        for (final t in (current['fantasyTeams'] as List))
+          if (!(t['id'] as String).startsWith('-')) t['id'] as String: t['name'] as String,
+      };
       final myName = normalizeName(league['myName'] as String? ?? '');
       final myId = teamNames.entries.where((e) => normalizeName(e.value) == myName).firstOrNull?.key;
 
