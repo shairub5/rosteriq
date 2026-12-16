@@ -42,6 +42,8 @@ Never make roster moves (adds, drops, lineups, trades) in Yahoo or Fantrax. The 
   - Expected categories won, and P(≥5) / P(≥6) via Poisson-binomial.
   - Full days (more than 10 players playing): who to sit.
   - Actionable moves: streamers who add games on light days, and which categories they swing.
+- **Full days:** always count how many of my players play each remaining day (both leagues start 10). A day with 10 or more is full, so a pickup's game that day is worth nothing. For every pickup, list only its usable days (days with under 10 playing, after any other moves), say which days are full, and never sell a game on a full day as a gain.
+- **Free agents:** decide who is available by player ID, never by name text. Yahoo abbreviates names ("N. Alexander-Walker"); resolve every rostered name to an ID first and stop if any name doesn't resolve.
 - Answer in English unless the user writes in Hebrew.
 
 ## Install on the phone
