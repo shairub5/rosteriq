@@ -1,6 +1,7 @@
-// Fantrax sync (bin/fantrax_sync.dart, twice a day) for any league with `fantraxLeagueId` in the snapshot.
-// Rosters come from the public (no-login) fxea API. Live scoring needs the user's login cookie
-// (sent to the bot with /fantrax_cookie); without it fxpa answers NOT_LOGGED_IN.
+// Fantrax sync (bin/fantrax_sync.dart) for any league with `fantraxLeagueId` in the snapshot.
+// Everything (calendar, rosters, daily lineups, live scoring) comes from the logged-in fxpa API with
+// the user's cookie (sent to the bot with /fantrax_cookie); without it fxpa answers NOT_LOGGED_IN.
+// The public fxea API needs an API key since 2026-12-16.
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -8,7 +9,6 @@ import 'package:http/http.dart' as http;
 import 'espn.dart';
 import 'league_bot.dart';
 
-const _base = 'https://www.fantrax.com/fxea/general';
 const _userAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) '
     'Chrome/130.0.0.0 Safari/537.36';
 
@@ -16,27 +16,6 @@ const _userAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/
 class FantraxLoggedOut implements Exception {
   @override
   String toString() => 'Fantrax cookie is not logged in';
-}
-
-/// getTeamRosters + getPlayerIds -> one entry per team, player names as "First Last".
-List<({String team, List<String> names})> parseFantraxRosters(
-  Map<String, dynamic> rosters,
-  Map<String, dynamic> playerIds,
-) => [
-      for (final t in (rosters['rosters'] as Map<String, dynamic>).values)
-        (
-          team: t['teamName'] as String,
-          names: [
-            for (final r in (t['rosterItems'] as List))
-              if (playerIds[r['id']]?['name'] case final String n) _firstLast(n),
-          ],
-        ),
-    ];
-
-/// Fantrax writes "Porter, Michael".
-String _firstLast(String n) {
-  final i = n.indexOf(', ');
-  return i < 0 ? n : '${n.substring(i + 2)} ${n.substring(0, i)}';
 }
 
 /// Replaces the league's teams with the Fantrax rosters; `myName` becomes "My Team".
@@ -55,94 +34,85 @@ Map<String, dynamic> applyFantraxRosters(
   return {...league, 'teams': teams, 'fantraxSyncedAt': now.toIso8601String()};
 }
 
-Future<List<({String team, List<String> names})>> fetchFantraxRosters(String leagueId, Map<String, dynamic> playerIds) async =>
-    parseFantraxRosters(await _getJson('$_base/getTeamRosters?leagueId=$leagueId'), playerIds);
+/// The season calendar, read from any live-scoring response: day 1 of the season, each matchup
+/// week's first and last US date, and the week Fantrax currently shows. (Fantrax's public API
+/// started demanding an API key on 2026-12-16, so everything comes from the logged-in fxpa calls.)
+typedef FantraxCalendar = ({DateTime seasonStart, List<({int week, DateTime start, DateTime end})> weeks, int current});
 
-Future<Map<String, dynamic>> fetchFantraxPlayerIds() => _getJson('$_base/getPlayerIds?sport=NBA');
+const _months = {'Jan': 1, 'Feb': 2, 'Mar': 3, 'Apr': 4, 'May': 5, 'Jun': 6, 'Jul': 7, 'Aug': 8, 'Sep': 9, 'Oct': 10, 'Nov': 11, 'Dec': 12};
 
-/// Every team's roster on one lineup day (a daily roster period), as getTeamRosters returns it.
-Future<Map<String, dynamic>> fetchFantraxRosterPeriod(String leagueId, int period) =>
-    _getJson('$_base/getTeamRosters?leagueId=$leagueId&period=$period');
+FantraxCalendar parseFantraxCalendar(Map<String, dynamic> live) {
+  final first = ((live['dates'] as List).first as Map)['object1'] as String; // "2026-10-20"
+  final start = DateTime.utc(int.parse(first.substring(0, 4)), int.parse(first.substring(5, 7)), int.parse(first.substring(8, 10)));
+  // Labels have no year: months before the season's first month are in the next calendar year.
+  DateTime day(String mon, String d) {
+    final m = _months[mon]!;
+    return DateTime.utc(m < start.month ? start.year + 1 : start.year, m, int.parse(d));
+  }
 
-/// One lineup day's getTeamRosters -> team name -> [{name, slot, min}] in the shape [mergeLineups]
-/// takes. Active players keep their position; reserve becomes BN and injured reserve IL, so their
-/// games don't count as played. Fantrax gives no minutes (null): the app checks box scores instead.
-Map<String, List<Map<String, dynamic>>> parseFantraxLineup(Map<String, dynamic> rosters, Map<String, dynamic> playerIds) => {
-      for (final t in (rosters['rosters'] as Map<String, dynamic>).values)
-        t['teamName'] as String: [
-          for (final r in (t['rosterItems'] as List).cast<Map<String, dynamic>>())
-            if (playerIds[r['id']]?['name'] case final String n)
-              {
-                'name': _firstLast(n),
-                'slot': switch (r['status']) {
-                  'ACTIVE' => r['position'] as String? ?? 'Util',
-                  'INJURED_RESERVE' => 'IL',
-                  _ => 'BN',
-                },
-                'min': null,
-              },
-        ],
-    };
-
-/// Lineup days of scoring period [week] that have started by [now]: roster period number -> its US
-/// game date "YYYYMMDD" (a roster period starts on the evening of its game day).
-Map<int, String> fantraxLineupDays(Map<String, dynamic> leagueInfo, int week, DateTime now) {
-  final wk = (leagueInfo['scoringPeriods'] as List).cast<Map<String, dynamic>>().where((p) => p['number'] == week).firstOrNull;
-  if (wk == null) return const {};
-  final from = _fantraxDate(wk['startDate'] as String), to = _fantraxDate(wk['endDate'] as String);
-  return {
-    for (final p in ((leagueInfo['rosterPeriods'] as List?) ?? const []).cast<Map<String, dynamic>>())
-      if (_fantraxDate(p['startDate'] as String) case final start when !start.isBefore(from) && start.isBefore(to) && !start.isAfter(now))
-        p['number'] as int: (p['startDate'] as String).substring(0, 10).replaceAll('-', ''),
-  };
+  final re = RegExp(r'\((\w{3}) (\d+) - (\w{3}) (\d+)\)');
+  final weeks = [
+    for (final p in (live['periods'] as List).cast<Map<String, dynamic>>())
+      if (re.firstMatch(p['object2'] as String) case final m?)
+        (week: p['object1'] as int, start: day(m[1]!, m[2]!), end: day(m[3]!, m[4]!)),
+  ]..sort((a, b) => a.week.compareTo(b.week));
+  return (seasonStart: start, weeks: weeks, current: (live['displayedSelections'] as Map)['period'] as int);
 }
 
-Future<Map<String, dynamic>> fetchFantraxLeagueInfo(String leagueId) =>
-    _getJson('$_base/getLeagueInfo?leagueId=$leagueId');
+String _ymd(DateTime d, [String sep = '-']) =>
+    '${d.year}$sep${'${d.month}'.padLeft(2, '0')}$sep${'${d.day}'.padLeft(2, '0')}';
 
-/// Last US date of each scoring period ("YYYY-MM-DD", index 0 = week 1). Periods end Monday 7pm ET,
-/// so Monday's games belong to the next week and a week's last day is the day before its end date.
-List<String> fantraxWeekEnds(Map<String, dynamic> leagueInfo) {
-  final periods = (leagueInfo['scoringPeriods'] as List).cast<Map<String, dynamic>>().toList()
-    ..sort((a, b) => (a['number'] as int).compareTo(b['number'] as int));
+/// Last US date of each week ("YYYY-MM-DD", index 0 = week 1).
+List<String> fantraxWeekEnds(FantraxCalendar cal) => [for (final w in cal.weeks) _ymd(w.end)];
+
+/// Weeks to sync on US date [today]: the week that ended within the last week (final totals), the
+/// current one, and the next one when it starts today or tomorrow (pairings on Monday morning).
+List<({int week, bool isFinal})> fantraxWeeksToSync(FantraxCalendar cal, DateTime today) {
+  final t = DateTime.utc(today.year, today.month, today.day);
   return [
-    for (final p in periods)
-      DateTime.parse((p['endDate'] as String).substring(0, 10)).subtract(const Duration(days: 1)).toIso8601String().substring(0, 10),
+    for (final w in cal.weeks)
+      if (w.week == cal.current)
+        (week: w.week, isFinal: false)
+      else if (w.end.isBefore(t) && t.difference(w.end).inDays <= 7)
+        (week: w.week, isFinal: true)
+      else if (!w.start.isBefore(t) && w.start.difference(t).inDays <= 1)
+        (week: w.week, isFinal: false),
   ];
 }
 
-/// Scoring period (matchup week) number containing [now], from getLeagueInfo; null off-season.
-int? currentScoringPeriod(Map<String, dynamic> leagueInfo, DateTime now) {
-  for (final p in (leagueInfo['scoringPeriods'] as List).cast<Map<String, dynamic>>()) {
-    if (!now.isBefore(_fantraxDate(p['startDate'] as String)) && now.isBefore(_fantraxDate(p['endDate'] as String))) {
-      return p['number'] as int;
-    }
-  }
-  return null;
+/// Daily lineup periods of [week] before US date [today]: period number -> "YYYYMMDD". Fantrax
+/// numbers lineup days consecutively from the season's first day (period 1).
+Map<int, String> fantraxLineupDays(FantraxCalendar cal, int week, DateTime today) {
+  final w = cal.weeks.where((x) => x.week == week).firstOrNull;
+  if (w == null) return const {};
+  final t = DateTime.utc(today.year, today.month, today.day);
+  return {
+    for (var d = w.start; !d.isAfter(w.end) && d.isBefore(t); d = d.add(const Duration(days: 1)))
+      d.difference(cal.seasonStart).inDays + 1: _ymd(d, ''),
+  };
 }
 
-/// The next week when it starts within a day (Fantrax weeks start Monday 7pm ET), so its
-/// pairings show up on Monday morning instead of after the first night of games.
-int? upcomingScoringPeriod(Map<String, dynamic> leagueInfo, DateTime now) {
-  for (final p in (leagueInfo['scoringPeriods'] as List).cast<Map<String, dynamic>>()) {
-    final start = _fantraxDate(p['startDate'] as String);
-    if (now.isBefore(start) && start.difference(now) < const Duration(days: 1)) return p['number'] as int;
-  }
-  return null;
-}
+/// getTeamRosterInfo (one team, one day) -> its players and their slot: active players get ACT,
+/// bench becomes BN and injured reserve IL (their games don't count). In the shape
+/// [mergeLineups] takes; Fantrax gives no minutes, so the app checks box scores instead.
+List<Map<String, dynamic>> parseFantraxRosterInfo(Map<String, dynamic> data) => [
+      for (final t in (data['tables'] as List).cast<Map<String, dynamic>>())
+        for (final r in ((t['rows'] as List?) ?? const []).cast<Map<String, dynamic>>())
+          if (r['scorer'] case final Map s)
+            {
+              'name': s['name'] as String,
+              'slot': switch ('${r['statusId']}') { '1' => 'ACT', '3' => 'IL', _ => 'BN' },
+              'min': null,
+            },
+    ];
 
-/// The week that ended within the last week, so a sync run any time during the next week (they
-/// run on request only) still stores its final totals.
-int? justEndedScoringPeriod(Map<String, dynamic> leagueInfo, DateTime now) {
-  for (final p in (leagueInfo['scoringPeriods'] as List).cast<Map<String, dynamic>>()) {
-    final end = _fantraxDate(p['endDate'] as String);
-    if (!now.isBefore(end) && now.difference(end) < const Duration(days: 7)) return p['number'] as int;
-  }
-  return null;
-}
+/// Live scoring with no week given: the current week, and the calendar.
+Future<Map<String, dynamic>> fetchFantraxCurrent(String leagueId, String cookie) =>
+    fantraxRequest(leagueId, cookie, 'getLiveScoringStats', {'newView': true, 'playerViewType': '1', 'sppId': '-1', 'viewType': '2'});
 
-/// "2026-10-26T18:59:59.0-0400" (no colon in the offset) -> UTC.
-DateTime _fantraxDate(String s) => DateTime.parse(s.replaceFirstMapped(RegExp(r'([+-]\d\d)(\d\d)$'), (m) => '${m[1]}:${m[2]}'));
+/// One team's roster on lineup day [period] (today when null).
+Future<Map<String, dynamic>> fetchFantraxRosterInfo(String leagueId, String cookie, String teamId, {int? period}) =>
+    fantraxRequest(leagueId, cookie, 'getTeamRosterInfo', {'teamId': teamId, if (period != null) 'period': '$period'});
 
 /// One logged-in fxpa call; returns the first response's `data`. Throws [FantraxLoggedOut].
 Future<Map<String, dynamic>> fantraxRequest(
@@ -221,19 +191,12 @@ List<List<MatchupSide>> parseFantraxLiveScoring(Map<String, dynamic> data, {bool
   ];
 }
 
-/// True when [cookie] gets live scoring for the current (or first) week.
+/// True when [cookie] gets live scoring for the current week.
 Future<bool> fantraxCookieWorks(String leagueId, String cookie) async {
   try {
-    final period = currentScoringPeriod(await fetchFantraxLeagueInfo(leagueId), DateTime.now()) ?? 1;
-    await fetchFantraxLiveScoring(leagueId, cookie, period);
+    await fetchFantraxCurrent(leagueId, cookie);
     return true;
   } on FantraxLoggedOut {
     return false;
   }
-}
-
-Future<Map<String, dynamic>> _getJson(String url) async {
-  final res = await http.get(Uri.parse(url));
-  if (res.statusCode != 200) throw Exception('GET $url -> ${res.statusCode}');
-  return jsonDecode(res.body) as Map<String, dynamic>;
 }

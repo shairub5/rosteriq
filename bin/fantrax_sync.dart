@@ -1,5 +1,6 @@
-// Fantrax sync (GitHub Actions, twice a day): rosters from the public API, then a logged-in live-scoring
-// call with the cookie sent to the bot. A cookie that stopped working is flagged and alerted once.
+// Fantrax sync (GitHub Actions, on request): calendar, rosters, daily lineups and live scoring, all from
+// the logged-in API with the cookie sent to the bot. A cookie that stopped working is flagged and
+// alerted once.
 //
 //   dart run bin/fantrax_sync.dart [snapshot.json] [--dump <dir>]
 //
@@ -9,9 +10,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:rosteriq/engine/matchup_needs.dart' show usToday;
 import 'package:rosteriq/models/player.dart';
 import 'package:rosteriq/worker/cookies.dart';
 import 'package:rosteriq/worker/fantrax.dart';
+import 'package:rosteriq/worker/espn.dart' show normalizeName;
 import 'package:rosteriq/worker/league_bot.dart';
 import 'package:rosteriq/worker/telegram.dart';
 import 'package:rosteriq/worker/yahoo.dart' show mergeLineups;
@@ -40,68 +43,68 @@ Future<void> main(List<String> args) async {
     final id = l['fantraxLeagueId'] as String?;
     if (id == null) continue;
     var league = l;
-    Map<String, dynamic>? playerIds;
-    try {
-      playerIds = await fetchFantraxPlayerIds();
-      league = applyFantraxRosters(league, await fetchFantraxRosters(id, playerIds), players, now);
-      stdout.writeln('${league['name']}: ${(league['teams'] as List).length} rosters');
-    } catch (e) {
-      stderr.writeln('${league['name']}: roster sync failed: $e');
-    }
-    try {
-      final info = await fetchFantraxLeagueInfo(id);
-      league = {...league, 'weekEnds': fantraxWeekEnds(info)};
-      // Daily lineups (public API, no login): who was active vs. on the bench each day of this
-      // week, and of last week while it's still being shown, so bench games don't count as played.
-      if (playerIds != null) {
-        final days = {
-          if (justEndedScoringPeriod(info, now) case final w?) ...fantraxLineupDays(info, w, now),
-          if (currentScoringPeriod(info, now) case final w?) ...fantraxLineupDays(info, w, now),
-        };
-        final fresh = <String, Map<String, dynamic>>{};
-        for (final MapEntry(key: period, value: ymd) in days.entries) {
-          for (final MapEntry(key: team, value: rows) in parseFantraxLineup(await fetchFantraxRosterPeriod(id, period), playerIds).entries) {
-            (fresh[team] ??= {})[ymd] = rows;
-          }
-        }
-        league = {...league, 'lineups': mergeLineups(league['lineups'] as Map<String, dynamic>?, fresh, players, now)};
-        stdout.writeln('${league['name']}: lineups for ${days.length} days');
-      }
-    } catch (e) {
-      stderr.writeln('${league['name']}: week calendar / lineups failed: $e');
-    }
-
     final entry = league['fantraxCookie'] as Map<String, dynamic>?;
     final key = env['COOKIE_KEY'];
-    if (entry != null && entry['expiredAt'] == null && key != null && key.isNotEmpty) {
-      await Future<void>.delayed(Duration(seconds: 5 + Random().nextInt(10)));
-      try {
-        final cookie = await decryptCookie(entry['sealed'] as String, key);
-        final info = await fetchFantraxLeagueInfo(id);
-        // A week that just ended gets its final totals; the current week its totals so far;
-        // a week starting within a day its pairings.
-        for (final (period, isFinal) in [
-          if (justEndedScoringPeriod(info, now) case final p?) (p, true),
-          if (currentScoringPeriod(info, now) case final p?) (p, false),
-          if (upcomingScoringPeriod(info, now) case final p?) (p, false),
-        ]) {
-          final live = await fetchFantraxLiveScoring(id, cookie, period);
-          if (dumpDir != null) File('$dumpDir/fantrax_live_$period.json').writeAsStringSync(jsonEncode(live));
-          var matchups = [...((league['matchups'] as List?) ?? const []).cast<Map<String, dynamic>>()];
-          final pairs = parseFantraxLiveScoring(live, isFinal: isFinal);
-          for (final sides in pairs) {
-            matchups = upsertMatchup(matchups, matchupEntry(sides, period, now));
-          }
-          league = {...league, 'matchups': matchups};
-          stdout.writeln('${league['name']}: week $period${isFinal ? ' (final)' : ''}, ${pairs.length} matchups');
-        }
-      } on FantraxLoggedOut {
-        league = {...league, 'fantraxCookie': {...entry, 'expiredAt': now.toIso8601String()}};
-        alerts.add('⚠️ ${league['name']}: the Fantrax cookie expired, so matchups stopped syncing '
-            '(rosters still sync).\n\n$fantraxCookieHowTo');
-      } catch (e) {
-        stderr.writeln('${league['name']}: live scoring failed: $e');
+    if (entry == null || entry['expiredAt'] != null || key == null || key.isEmpty) {
+      stderr.writeln('${league['name']}: no working Fantrax cookie, nothing synced (Fantrax needs a login for everything now)');
+      continue;
+    }
+    try {
+      final cookie = await decryptCookie(entry['sealed'] as String, key);
+      Future<void> pause() => Future<void>.delayed(Duration(milliseconds: 800 + Random().nextInt(1200)));
+      final current = await fetchFantraxCurrent(id, cookie);
+      final cal = parseFantraxCalendar(current);
+      league = {...league, 'weekEnds': fantraxWeekEnds(cal)};
+      final teamNames = {for (final t in (current['fantasyTeams'] as List)) t['id'] as String: t['name'] as String};
+      final myName = normalizeName(league['myName'] as String? ?? '');
+      final myId = teamNames.entries.where((e) => normalizeName(e.value) == myName).firstOrNull?.key;
+
+      // Today's rosters, one call per team.
+      final rosters = <({String team, List<String> names})>[];
+      for (final MapEntry(key: teamId, value: name) in teamNames.entries) {
+        await pause();
+        final rows = parseFantraxRosterInfo(await fetchFantraxRosterInfo(id, cookie, teamId));
+        rosters.add((team: name, names: [for (final r in rows) r['name'] as String]));
       }
+      league = applyFantraxRosters(league, rosters, players, now);
+      stdout.writeln('${league['name']}: ${rosters.length} rosters');
+
+      // Week totals, plus who was active vs. on the bench each past day for me and my opponent, so
+      // bench games don't count as played. Days of a finished week are fetched once.
+      final today = usToday(now);
+      final stored = (league['lineups'] as Map<String, dynamic>?) ?? const {};
+      final fresh = <String, Map<String, dynamic>>{};
+      var lineupDays = 0;
+      for (final (:week, :isFinal) in fantraxWeeksToSync(cal, today)) {
+        final live = week == cal.current && !isFinal ? current : await fetchFantraxLiveScoring(id, cookie, week);
+        if (dumpDir != null) File('$dumpDir/fantrax_live_$week.json').writeAsStringSync(jsonEncode(live));
+        var matchups = [...((league['matchups'] as List?) ?? const []).cast<Map<String, dynamic>>()];
+        final pairs = parseFantraxLiveScoring(live, isFinal: isFinal);
+        for (final sides in pairs) {
+          matchups = upsertMatchup(matchups, matchupEntry(sides, week, now));
+        }
+        league = {...league, 'matchups': matchups};
+        stdout.writeln('${league['name']}: week $week${isFinal ? ' (final)' : ''}, ${pairs.length} matchups');
+
+        final pair = (live['matchups'] as List).cast<String>().map((m) => m.split('_')).where((p) => p.contains(myId)).firstOrNull;
+        for (final teamId in pair ?? const <String>[]) {
+          final name = teamNames[teamId] ?? teamId;
+          for (final MapEntry(key: period, value: ymd) in fantraxLineupDays(cal, week, today).entries) {
+            if (isFinal && (stored[name] as Map?)?[ymd] != null) continue;
+            await pause();
+            (fresh[name] ??= {})[ymd] = parseFantraxRosterInfo(await fetchFantraxRosterInfo(id, cookie, teamId, period: period));
+            lineupDays++;
+          }
+        }
+      }
+      league = {...league, 'lineups': mergeLineups(league['lineups'] as Map<String, dynamic>?, fresh, players, now)};
+      stdout.writeln('${league['name']}: $lineupDays team-days of lineups');
+    } on FantraxLoggedOut {
+      league = {...league, 'fantraxCookie': {...entry, 'expiredAt': now.toIso8601String()}};
+      alerts.add('⚠️ ${league['name']}: the Fantrax cookie expired, so Fantrax stopped syncing '
+          '(rosters and matchups).\n\n$fantraxCookieHowTo');
+    } catch (e) {
+      stderr.writeln('${league['name']}: Fantrax sync failed: $e');
     }
 
     if (i == 0) {
