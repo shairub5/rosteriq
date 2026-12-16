@@ -175,7 +175,8 @@ Future<Map<String, dynamic>> fantraxRequest(
   if (first?['data'] == null) {
     // Not a login problem: say what Fantrax answered (never the cookie).
     final err = (first?['pageError'] ?? j['pageError'] ?? first?.keys.toList() ?? j.keys.toList()).toString();
-    throw Exception('Fantrax $method: no data (${err.length > 200 ? err.substring(0, 200) : err})');
+    final names = _withSession(cookie).split(';').map((p) => p.split('=').first.trim()).join(',');
+    throw Exception('Fantrax $method: no data (${err.length > 200 ? err.substring(0, 200) : err}) cookies: $names');
   }
   return first!['data'] as Map<String, dynamic>;
 }
