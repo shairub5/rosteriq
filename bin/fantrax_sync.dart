@@ -50,6 +50,7 @@ Future<void> main(List<String> args) async {
     }
     try {
       final cookie = await decryptCookie(entry['sealed'] as String, key);
+      stdout.writeln('${league['name']}: session cookies ${await fantraxStartSession(id, cookie)}');
       Future<void> pause() => Future<void>.delayed(Duration(milliseconds: 800 + Random().nextInt(1200)));
       final us = now.subtract(const Duration(hours: 5)); // games are dated by US (Eastern) day
       final today = DateTime(us.year, us.month, us.day);

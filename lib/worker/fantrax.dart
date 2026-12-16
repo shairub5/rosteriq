@@ -138,6 +138,33 @@ void _keepSession(String? setCookie) {
   }
 }
 
+/// Loads the league's roster page once, like opening it in a browser, so Fantrax starts a server
+/// session (its Set-Cookie is kept for the run's fxpa calls). Returns the cookie names it set.
+Future<List<String>> fantraxStartSession(String leagueId, String cookie) async {
+  final before = {..._session.keys};
+  final client = http.Client();
+  try {
+    var url = Uri.parse('https://www.fantrax.com/fantasy/league/$leagueId/team/roster');
+    for (var hop = 0; hop < 5; hop++) {
+      final req = http.Request('GET', url)
+        ..followRedirects = false
+        ..headers.addAll({'Cookie': _withSession(cookie), 'User-Agent': _userAgent, 'Accept': 'text/html'});
+      final res = await client.send(req);
+      _keepSession(res.headers['set-cookie']);
+      await res.stream.drain<void>();
+      final loc = res.headers['location'];
+      if (res.isRedirect && loc != null) {
+        url = url.resolve(loc);
+      } else {
+        break;
+      }
+    }
+  } finally {
+    client.close();
+  }
+  return [for (final k in _session.keys) if (!before.contains(k)) k];
+}
+
 /// One logged-in fxpa call; returns the first response's `data`. Throws [FantraxLoggedOut].
 Future<Map<String, dynamic>> fantraxRequest(
   String leagueId,
