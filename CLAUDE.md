@@ -25,7 +25,7 @@ Never make roster moves (adds, drops, lineups, trades) in Yahoo or Fantrax. The 
    - Read `window.__r` back in ~700-char slices. Rebuild yahoo.json in Python with `json.dumps(ensure_ascii=False, separators=(',',':'))` and check that length and checksum match the browser's.
    - Publish: commit yahoo.json as an orphan commit and force-push it to the `yahoo` branch. The scratchpad repo has no remote, so push to `$(git remote get-url origin)`.
 2. `gh workflow run scrape.yml` → wait until it finishes (`gh run watch`).
-3. `gh workflow run fantrax.yml` → wait. It also saves each day's Fantrax lineup (public API, roster periods), so bench games don't count as played. It shares the `data-branch` concurrency group with scrape.yml, so run them one after the other.
+3. `gh workflow run fantrax.yml` → wait. Everything comes from Fantrax's logged-in API (fxpa) with the cookie stored via the bot's `/fantrax_cookie`: the calendar from live scoring, rosters and daily lineups (active / BN / IL) from `getTeamRosterInfo`. The public fxea API has needed an API key since 2026-12-16. If the job says the cookie expired, ask the user to send a fresh one. It shares the `data-branch` concurrency group with scrape.yml, so run them one after the other. `gh run list -L 1` right after dispatching can return the previous run: wait ~15 s or check the start time.
 4. Verify in the fresh `data` branch `snapshot.json`: `league.yahooSyncedAt` equals the new fetchedAt, and `leagues[0].fantraxSyncedAt` is fresh. Report any roster changes.
 
 ## Command: "analyze"
