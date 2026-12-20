@@ -46,6 +46,13 @@ Never make roster moves (adds, drops, lineups, trades) in Yahoo or Fantrax. The 
 - **Free agents:** decide who is available by player ID, never by name text. Yahoo abbreviates names ("N. Alexander-Walker"); resolve every rostered name to an ID first and stop if any name doesn't resolve.
 - Answer in English unless the user writes in Hebrew.
 
+## Command: "go"
+"go" means **"sync" and then "analyze"**, both leagues, with no questions in between:
+- Run every "sync" step, then "analyze" on the fresh data.
+- If one part of the sync fails (e.g. the Chrome extension is disconnected, or the Fantrax cookie expired), still sync the other league and analyze it. Analyze the failed league on its last data and say how old that data is.
+- Only count days still to be played: today's games count, and finished days are already in the totals.
+- End with one short summary per league: win odds now, and the best move with its usable days.
+
 ## Install on the phone
 Install only to device `00008150-00050C3A3CF8401C`, never "Shir's iPhone".
 - Build: `flutter build ios --release --dart-define-from-file=secrets.json`
