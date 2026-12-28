@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'cookies.dart';
 import 'espn.dart';
 import 'fantrax.dart';
+import 'watch.dart';
 
 /// League data sent to the Telegram bot as screenshots, stored in `snapshot.json` for the app.
 /// `league` is the primary league; `leagues` holds any others, same shape plus `id`:
@@ -43,6 +44,9 @@ const botCommands = [
   ('status', 'Last updates and Fantrax cookie state'),
   ('fantrax_cookie', 'Save the Fantrax login cookie (send it bare for how-to)'),
   ('sync_fantrax', 'Sync Fantrax rosters and matchups now'),
+  ('watch', 'Alert me on any injury news for a player (/watch Myles Turner)'),
+  ('unwatch', 'Stop watching a player'),
+  ('watchlist', 'Players I\'m watching for injury news'),
 ];
 
 /// Set on the Fantrax league by /sync_fantrax; bin/worker.dart turns a fresh one into
@@ -56,6 +60,9 @@ String helpText() => [
       'Screenshots:',
       '• Roster: caption = team name ("My Team" for yours, "League: Team" for a team the bot hasn\'t seen).',
       '• Matchup: no caption needed, or "Week N" if the page doesn\'t show the week.',
+      '',
+      'Injury watch: /watch <player> sends every ESPN update on him within ~5 minutes (🔥 with sound when a '
+          'return looks close). Out players who are free agents in your leagues are watched automatically.',
       '',
       'The bot checks messages every 30 minutes, so replies can take up to half an hour.',
     ].join('\n');
@@ -376,6 +383,8 @@ Future<List<Map<String, dynamic>>> syncLeaguesFromTelegram({
   required String? apiKey,
   required DateTime now,
   String? cookieKey,
+  Map<String, InjuryEntry> injuries = const {},
+  List<String> autoWatched = const [],
 }) async {
   final out = [
     for (final l in leagues)
@@ -436,6 +445,8 @@ Future<List<Map<String, dynamic>>> syncLeaguesFromTelegram({
           l[fantraxSyncRequestedKey] = now.toIso8601String();
           await reply('⏳ Fantrax sync started. Rosters and matchups land in the app in about 3 minutes.');
         }
+      case 'watch' || 'unwatch' || 'watchlist':
+        await reply(_watchCommand(out[0], c, players, injuries, autoWatched, now));
       default:
         await reply('Unknown command /${c.name}. Send /help for the list.');
     }
@@ -498,4 +509,55 @@ Future<List<Map<String, dynamic>>> syncLeaguesFromTelegram({
     l['matchups'] = canonicalMatchupNames(l);
   }
   return out;
+}
+
+/// /watch, /unwatch, /watchlist: edits the watchlist on [league] (the primary league) and
+/// returns the reply.
+String _watchCommand(
+  Map<String, dynamic> league,
+  BotCommand c,
+  List<({String id, String name})> players,
+  Map<String, InjuryEntry> injuries,
+  List<String> autoWatched,
+  DateTime now,
+) {
+  final list = [...watchlistOf(league)];
+  String line(String id, String name) {
+    final i = injuries[id];
+    if (i == null) return '• $name: not on the injury report';
+    return '• $name (${i.team}): ${i.status}${i.returnDate == null ? '' : ', est. return ${i.returnDate}'}';
+  }
+
+  String listText() => [
+        if (list.isEmpty) 'You\'re not watching anyone yet. Send /watch <player>.' else 'Watching:',
+        for (final w in list) line(w['id'] as String, w['name'] as String),
+        if (autoWatched.isNotEmpty) ...['', 'Auto-watched (out, free agent in one of your leagues):', ...autoWatched.map((n) => '• $n')],
+      ].join('\n');
+
+  if (c.name == 'watchlist' || c.args.isEmpty) {
+    return c.name == 'watchlist' ? listText() : 'Send a name: /watch Myles Turner\n\n${listText()}';
+  }
+  if (c.name == 'unwatch') {
+    final r = resolvePlayer(c.args, [for (final w in list) (id: w['id'] as String, name: w['name'] as String)]);
+    if (r.player == null) {
+      return r.options.isEmpty ? '❌ "${c.args}" isn\'t on your watchlist.\n\n${listText()}' : '❓ Which one? ${r.options.join(', ')}';
+    }
+    list.removeWhere((w) => w['id'] == r.player!.id);
+    league[watchlistKey] = list;
+    return '✅ Stopped watching ${r.player!.name}.';
+  }
+  final r = resolvePlayer(c.args, players, injuredIds: injuries.keys.toSet());
+  if (r.player == null) {
+    return r.options.isEmpty ? '❌ No NBA player matches "${c.args}".' : '❓ Which one? ${r.options.join(', ')}';
+  }
+  final p = r.player!;
+  if (list.any((w) => w['id'] == p.id)) return '👀 Already watching ${p.name}.\n${line(p.id, p.name)}';
+  list.add({'id': p.id, 'name': p.name, 'addedAt': now.toIso8601String()});
+  league[watchlistKey] = list;
+  final i = injuries[p.id];
+  return [
+    '👀 Watching ${p.name}. Any ESPN injury update on him reaches you within about 5 minutes.',
+    line(p.id, p.name),
+    if (i?.news case final n?) '📰 $n',
+  ].join('\n');
 }

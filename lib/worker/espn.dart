@@ -21,6 +21,8 @@ class InjuryEntry {
   final String status; // "Out", "Day-To-Day"
   final String detail; // e.g. "Foot Fracture"
   final String? returnDate;
+  final String? news; // ESPN's latest blurb ("shortComment"), e.g. "Turner went through practice Monday."
+  final String? newsAt; // when that blurb was posted (ISO); a new one = new information
 
   const InjuryEntry({
     required this.playerId,
@@ -30,6 +32,8 @@ class InjuryEntry {
     required this.status,
     required this.detail,
     this.returnDate,
+    this.news,
+    this.newsAt,
   });
 
   factory InjuryEntry.fromJson(Map<String, dynamic> json) => InjuryEntry(
@@ -40,6 +44,8 @@ class InjuryEntry {
         status: json['status'] as String,
         detail: json['detail'] as String,
         returnDate: json['returnDate'] as String?,
+        news: json['news'] as String?,
+        newsAt: json['newsAt'] as String?,
       );
 
   Map<String, dynamic> toJson() => {
@@ -50,6 +56,8 @@ class InjuryEntry {
         'status': status,
         'detail': detail,
         'returnDate': returnDate,
+        if (news != null) 'news': news,
+        if (newsAt != null) 'newsAt': newsAt,
       };
 }
 
@@ -149,6 +157,8 @@ List<InjuryEntry> parseInjuries(Map<String, dynamic> json) {
         status: i['status'] as String,
         detail: [d['type'], d['detail']].whereType<String>().join(' '),
         returnDate: d['returnDate'] as String?,
+        news: switch (i['shortComment']) { final String c when c.trim().isNotEmpty => c.trim(), _ => null },
+        newsAt: i['date'] as String?,
       ));
     }
   }

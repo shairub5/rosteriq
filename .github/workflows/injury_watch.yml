@@ -1,0 +1,54 @@
+# Every 5 min (started by cron-job.org; the schedule below is a backup): ESPN injury report ->
+# alerts on any change for watched players (/watch list + auto stash candidates) -> Telegram.
+# Reads the data branch, never writes it; its own memory lives on the `watch` branch.
+name: injury_watch
+
+on:
+  schedule:
+    # Backup only: GitHub delays or drops scheduled runs, so cron-job.org dispatches the real 5-min cadence.
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Its own group: it doesn't touch the data branch, so it never waits on scrape/fantrax.
+concurrency:
+  group: injury-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.44.0
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Load snapshot and last check
+        run: |
+          mkdir -p state
+          git fetch --depth=1 origin data && git show origin/data:snapshot.json > state/snapshot.json || rm -f state/snapshot.json
+          git fetch --depth=1 origin watch && git show origin/watch:watch.json > state/watch.json || rm -f state/watch.json
+
+      - name: Check watched players
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: dart run bin/injury_watch.dart state
+
+      # Single orphan commit, force-pushed, like the data branch.
+      - name: Save last check
+        run: |
+          cd state
+          git init -q -b watch
+          git -c user.name=rosteriq-bot -c user.email=bot@users.noreply.github.com add watch.json
+          git -c user.name=rosteriq-bot -c user.email=bot@users.noreply.github.com commit -qm "watch $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" watch
