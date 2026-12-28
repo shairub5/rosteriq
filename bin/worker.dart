@@ -17,7 +17,6 @@ import 'package:rosteriq/worker/alerts.dart';
 import 'package:rosteriq/worker/espn.dart';
 import 'package:rosteriq/worker/league_bot.dart';
 import 'package:rosteriq/worker/telegram.dart';
-import 'package:rosteriq/worker/watch.dart';
 import 'package:rosteriq/worker/yahoo.dart';
 
 
@@ -49,15 +48,6 @@ Future<void> main(List<String> args) async {
     // Bundled ids for anyone ESPN lists nowhere (no games, not injured); the app keeps them as-is.
     for (final p in _bundledPlayers()) (name: p.name, id: p.id),
   ];
-  // Who owns whom in each league, by name (roster ids are ESPN or bundled ids).
-  final nameById = {
-    for (final p in _bundledPlayers()) p.id: p.name,
-    for (final i in injuries.values) i.playerId: i.name,
-    for (final p in stats.players) p.id: p.name,
-  };
-  final autoWatched = [
-    for (final id in stashCandidates(injuries, totalZById, leagueViews(prevLeagues, nameById, isMyTeamName))) injuries[id]!.name,
-  ]..sort();
   final synced = dryRun
       ? prevLeagues
       : await syncLeaguesFromTelegram(
@@ -69,8 +59,6 @@ Future<void> main(List<String> args) async {
           // An unset repo secret arrives as an empty string.
           cookieKey: switch (Platform.environment['COOKIE_KEY']) { '' => null, final k => k },
           now: now,
-          injuries: injuries,
-          autoWatched: autoWatched,
         );
   // What the Mac last fetched from Yahoo (primary league), when the workflow found one.
   final yahooFile = File('${snapshotFile.parent.path}/yahoo.json');
@@ -85,12 +73,28 @@ Future<void> main(List<String> args) async {
     File('${snapshotFile.parent.path}/fantrax_requested').createSync(recursive: true);
   }
 
-  final views = leagueViews(leagues, nameById, isMyTeamName);
-  // Watched players get every update from bin/injury_watch.dart (5 min), so they're skipped here.
-  final watchedIds = {
-    for (final w in watchlistOf(leagues.first)) w['id'] as String,
-    ...stashCandidates(injuries, totalZById, views),
+  // Who owns whom in each league, by name (roster ids are ESPN or bundled ids).
+  final nameById = {
+    for (final p in _bundledPlayers()) p.id: p.name,
+    for (final i in injuries.values) i.playerId: i.name,
+    for (final p in stats.players) p.id: p.name,
   };
+  final views = [
+    for (final l in leagues)
+      () {
+        final owners = <String, String>{
+          for (final t in (l['teams'] as List? ?? const []))
+            for (final id in (t['playerIds'] as List).cast<String>())
+              if (nameById[id] case final name?)
+                normalizeName(name): isMyTeamName(t['name'] as String) ? 'you' : t['name'] as String,
+        };
+        return (
+          name: l['name'] as String? ?? 'League',
+          ownerOf: (String playerName) => owners[normalizeName(playerName)],
+          hasRosters: owners.isNotEmpty,
+        );
+      }(),
+  ];
 
   final alerts = prevJson == null
       ? ['RosterIQ alerts are live - tracking ${injuries.length} injuries across the league.']
@@ -101,7 +105,6 @@ Future<void> main(List<String> args) async {
           totalZById: totalZById,
           minutes: stats.minutes,
           leagues: views,
-          skipIds: watchedIds,
           gamesNote: _gamesNote(now, [...?(prevJson['league'] as Map<String, dynamic>?)?['weekEnds'] as List?].cast<String>()),
         );
 

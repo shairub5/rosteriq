@@ -5,23 +5,6 @@ import 'espn.dart';
 /// ("you" for my team) or null for a free agent. [hasRosters] false = rosters not entered.
 typedef LeagueView = ({String name, String? Function(String playerName) ownerOf, bool hasRosters});
 
-/// A [LeagueView] per league from the snapshot's rosters (ESPN or bundled ids, named via [nameById]).
-List<LeagueView> leagueViews(List<Map<String, dynamic>> leagues, Map<String, String> nameById, bool Function(String team) isMine) => [
-      for (final l in leagues)
-        () {
-          final owners = <String, String>{
-            for (final t in (l['teams'] as List? ?? const []))
-              for (final id in (t['playerIds'] as List).cast<String>())
-                if (nameById[id] case final name?) normalizeName(name): isMine(t['name'] as String) ? 'you' : t['name'] as String,
-          };
-          return (
-            name: l['name'] as String? ?? 'League',
-            ownerOf: (String playerName) => owners[normalizeName(playerName)],
-            hasRosters: owners.isNotEmpty,
-          );
-        }(),
-    ];
-
 /// Diffs two injury reports and returns one Telegram-ready message per change, for every
 /// player. An unchanged status produces nothing, so a 30-minute cron never repeats itself.
 /// Each message names the teammates who absorb the minutes (any injury, not only OUT) and,
@@ -29,7 +12,6 @@ List<LeagueView> leagueViews(List<Map<String, dynamic>> leagues, Map<String, Str
 ///
 /// [totalZById] ranks fill-in candidates; [pool] / [minutes] are this season's ESPN stats;
 /// [gamesNote] says when the player's NBA team plays next (e.g. "3 games left this week").
-/// [skipIds] = watched players: bin/injury_watch.dart already alerts on them, within 5 minutes.
 List<String> injuryAlerts({
   required Map<String, InjuryEntry> prev,
   required Map<String, InjuryEntry> now,
@@ -38,14 +20,13 @@ List<String> injuryAlerts({
   required Map<String, double> minutes,
   List<LeagueView> leagues = const [],
   String? Function(String team)? gamesNote,
-  Set<String> skipIds = const {},
 }) {
   String last(String name) => name.split(' ').where((w) => !const {'Jr.', 'Sr.', 'II', 'III', 'IV'}.contains(w)).last;
   String owner(LeagueView l, String name) => l.ownerOf(name) ?? 'free agent';
 
   final alerts = <String>[];
   for (final inj in now.values) {
-    if (skipIds.contains(inj.playerId) || prev[inj.playerId]?.status == inj.status) continue;
+    if (prev[inj.playerId]?.status == inj.status) continue;
     final out = inj.status == 'Out';
     final back = inj.returnDate == null ? '' : ', est. return ${inj.returnDate}';
     final buf = StringBuffer(
@@ -73,7 +54,7 @@ List<String> injuryAlerts({
     alerts.add(buf.toString());
   }
   for (final old in prev.values) {
-    if (skipIds.contains(old.playerId) || now.containsKey(old.playerId)) continue;
+    if (now.containsKey(old.playerId)) continue;
     alerts.add([
       '✅ BACK: ${old.name} (${old.team}) is off the injury report',
       for (final l in leagues)
