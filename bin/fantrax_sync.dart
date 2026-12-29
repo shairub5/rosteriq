@@ -92,6 +92,10 @@ Future<void> main(List<String> args) async {
         stdout.writeln('${league['name']}: week $week${isFinal ? ' (final)' : ''}, ${pairs.length} matchups');
 
         final pair = (live['matchups'] as List).cast<String>().map((m) => m.split('_')).where((p) => p.contains(myId)).firstOrNull;
+        if (dumpDir != null && myId != null) {
+          await pause();
+          File('$dumpDir/fantrax_roster_$myId.json').writeAsStringSync(jsonEncode(await fetchFantraxRosterInfo(id, cookie, myId)));
+        }
         for (final teamId in pair ?? const <String>[]) {
           final name = teamNames[teamId] ?? teamId;
           for (final MapEntry(key: period, value: ymd) in fantraxLineupDays(cal, week, today).entries) {
