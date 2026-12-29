@@ -43,6 +43,12 @@ Never make roster moves (adds, drops, lineups, trades) in Yahoo or Fantrax. The 
   - Full days (more than 10 players playing): who to sit.
   - Actionable moves: streamers who add games on light days, and which categories they swing.
 - **Full days:** always count how many of my players play each remaining day (both leagues start 10). A day with 10 or more is full, so a pickup's game that day is worth nothing. For every pickup, list only its usable days (days with under 10 playing, after any other moves), say which days are full, and never sell a game on a full day as a gain.
+- **Positions and slots:** always check them before suggesting moves.
+  - Both leagues start 10: PG, SG, G, SF, PF, F, C and 3 Util. Each day's starters must fit those slots by eligibility, not just the top 10 by `totalZ`.
+  - Read each of my players' current slot (active / BN / IL) from the latest lineup: `yahoo.json` lineups for Yahoo, `leagues[0].lineups` for Fantrax.
+  - For Fantrax position eligibility, use Fantrax's own (`posShortNames` from `getTeamRosterInfo`; `fantrax.yml` with `dump=true` saves it). It differs from ESPN's. For players not on my roster, ESPN's positions are the fallback; say so.
+  - Players on IL don't take a roster spot. Never suggest dropping an IL player to make room. A pickup needs a non-IL drop, unless a bench spot is open, or an IL slot is open and an injured player can move there.
+  - With every move, say which slot the pickup fills and on which days.
 - **Free agents:** decide who is available by player ID, never by name text. Yahoo abbreviates names ("N. Alexander-Walker"); resolve every rostered name to an ID first and stop if any name doesn't resolve.
 - Answer in English unless the user writes in Hebrew.
 
